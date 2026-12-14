@@ -1,0 +1,178 @@
+import { createClient } from '@supabase/supabase-js';
+import { INITIAL_BRANCHES, INITIAL_PRODUCTS, INITIAL_USERS } from '../data/seedData';
+import { Branch, Order, OrderItem, PaymentLedger, Product, ProductPriceHistory, UserProfile } from '../types';
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+
+export const supabase = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey)
+  : null;
+
+// Local storage storage helper for Demo Mode & robust offline-first operation
+class LocalStorageDB {
+  private getStorage<T>(key: string, fallback: T): T {
+    const item = localStorage.getItem(`cae_${key}`);
+    if (!item) {
+      localStorage.setItem(`cae_${key}`, JSON.stringify(fallback));
+      return fallback;
+    }
+    try {
+      return JSON.parse(item);
+    } catch {
+      return fallback;
+    }
+  }
+
+  private setStorage<T>(key: string, data: T): void {
+    localStorage.setItem(`cae_${key}`, JSON.stringify(data));
+  }
+
+  getCurrentUser(): UserProfile {
+    const defaultUser = INITIAL_USERS[0]; // Admin by default
+    return this.getStorage<UserProfile>('current_user', defaultUser);
+  }
+
+  setCurrentUser(user: UserProfile): void {
+    this.setStorage('current_user', user);
+  }
+
+  getUsers(): UserProfile[] {
+    return this.getStorage<UserProfile[]>('users', INITIAL_USERS);
+  }
+
+  saveUser(user: UserProfile): void {
+    const users = this.getUsers();
+    const idx = users.findIndex(u => u.id === user.id);
+    if (idx >= 0) {
+      users[idx] = user;
+    } else {
+      users.push(user);
+    }
+    this.setStorage('users', users);
+  }
+
+  getBranches(): Branch[] {
+    return this.getStorage<Branch[]>('branches', INITIAL_BRANCHES);
+  }
+
+  getProducts(): Product[] {
+    return this.getStorage<Product[]>('products', INITIAL_PRODUCTS);
+  }
+
+  saveProduct(product: Product): void {
+    const products = this.getProducts();
+    const idx = products.findIndex(p => p.id === product.id);
+    if (idx >= 0) {
+      // Record price history if changed
+      const old = products[idx];
+      if (old.base_price !== product.base_price || old.gst_percent !== product.gst_percent || old.default_margin_amount !== product.default_margin_amount) {
+        this.logPriceHistory({
+          id: 'ph_' + Date.now(),
+          product_id: product.id,
+          old_base_price: old.base_price,
+          new_base_price: product.base_price,
+          old_gst_percent: old.gst_percent,
+          new_gst_percent: product.gst_percent,
+          old_margin: old.default_margin_amount,
+          new_margin: product.default_margin_amount,
+          changed_by: this.getCurrentUser().id,
+          changed_at: new Date().toISOString()
+        });
+      }
+      products[idx] = { ...product, updated_at: new Date().toISOString() };
+    } else {
+      products.push({ ...product, id: 'p_' + Date.now(), created_at: new Date().toISOString() });
+    }
+    this.setStorage('products', products);
+  }
+
+  deleteProduct(id: string): void {
+    const products = this.getProducts().filter(p => p.id !== id);
+    this.setStorage('products', products);
+  }
+
+  getPriceHistory(): ProductPriceHistory[] {
+    return this.getStorage<ProductPriceHistory[]>('price_history', []);
+  }
+
+  logPriceHistory(history: ProductPriceHistory): void {
+    const list = this.getPriceHistory();
+    list.unshift(history);
+    this.setStorage('price_history', list);
+  }
+
+  getOrders(): Order[] {
+    return this.getStorage<Order[]>('orders', [
+      {
+        id: 'ord-101',
+        order_number: 'CAE-ORD-2026-001',
+        dealer_id: 'usr-dealer-1',
+        branch_code: 'F1',
+        status: 'approved',
+        payment_status: 'partial',
+        subtotal_base: 1650 * 5,
+        total_gst: 412.5,
+        total_transport: 412.5,
+        grand_total: 9075,
+        amount_paid: 5000,
+        created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+        items: [
+          {
+            id: 'item-1',
+            order_id: 'ord-101',
+            product_id: 'p1',
+            qty: 5,
+            unit_base_price: 1650,
+            gst_percent: 5,
+            unit_final_rate: 1815,
+            line_total: 9075
+          }
+        ]
+      }
+    ]);
+  }
+
+  saveOrder(order: Order): void {
+    const orders = this.getOrders();
+    const idx = orders.findIndex(o => o.id === order.id);
+    if (idx >= 0) {
+      orders[idx] = order;
+    } else {
+      orders.unshift(order);
+    }
+    this.setStorage('orders', orders);
+  }
+
+  getLedgers(): PaymentLedger[] {
+    return this.getStorage<PaymentLedger[]>('ledgers', [
+      {
+        id: 'ldg-1',
+        branch_code: 'F1',
+        dealer_id: 'usr-dealer-1',
+        amount: 5000,
+        payment_mode: 'cash',
+        notes: 'Initial cash advance against order CAE-ORD-2026-001',
+        created_at: new Date(Date.now() - 86400000).toISOString()
+      },
+      {
+        id: 'ldg-2',
+        branch_code: 'L7',
+        amount: 12500,
+        payment_mode: 'bank_transfer',
+        notes: 'Lahariasarai branch rent & transport adjustment',
+        created_at: new Date(Date.now() - 86400000 * 3).toISOString()
+      }
+    ]);
+  }
+
+  saveLedger(ledger: PaymentLedger): void {
+    const ledgers = this.getLedgers();
+    ledgers.unshift(ledger);
+    this.setStorage('ledgers', ledgers);
+  }
+}
+
+export const localDB = new LocalStorageDB();

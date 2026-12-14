@@ -1,0 +1,209 @@
+serial_no,sku,name,category,base_price,gst_percent,default_margin_amount,is_active
+1,CAE-1,Indian Lithium Charger 48v6A (15months warrenty),Chargers,1650.0,5.0,260.0,True
+2,CAE-2,Indian Lithium Charger 60v6A (15months warrenty),Chargers,1750.0,5.0,260.0,True
+3,09C5,[AL 54.6V+6A] LITHIIUM EV CHARGER (09c5),Chargers,898.0,5.0,350.0,True
+3.2,0108,[AL 67.2V+6A] LITHIIUM EV CHARGER (0108),Chargers,898.0,5.0,350.0,True
+4,1CE1,[PERCENT 60V+3A] LEAD EV CHARGR (1ce1),Chargers,409.0,5.0,110.0,True
+5,011A,[QT7 PULSE 60V+4A] LEAD EV CHARGR (011a),Chargers,599.0,5.0,120.0,True
+6,010C,[QT7 PULSE 48V+3A] LEAD EV CHARGER (010c),Chargers,400.0,5.0,125.0,True
+6.2,1AE1,[AQ 48V+3A] LEAD EV CHARGR (1ae1),Chargers,380.0,5.0,125.0,True
+6.3,1CE0,[PERCENT 48V+3A] LEAD EV CHARGR (1ce0),Chargers,390.0,5.0,111.5,True
+6.4,080E,[LEAF 48V+3A] LEAD EV CHARGR (080e),Chargers,500.0,5.0,125.0,True
+6.5,0121,[ELOW9 48V+4A] LEAD EV CHARGR (0121),Chargers,700.0,5.0,133.0,True
+6.6,0DD2,[ELOW9 48V+3A] LEAD EV CHARGR (0dd2),Chargers,525.0,5.0,125.0,True
+6.7,3249,EV CHARGER [SUN6 48V+3A] (3249),Chargers,550.0,5.0,125.0,True
+7,0398,[QT7 PULSE 72V+3A] LEAD EV CHARGR (0398),Chargers,525.0,5.0,120.0,True
+8,1A6E,[LEAF 72V+4A] LEAD EV CHARGR (1a6e),Chargers,599.0,5.0,135.0,True
+9,00DA,THROTTLE [PLS FR+123] (00da),Electrical & Electronics,70.0,18.0,25.0,True
+10,0146,THROTTLE [PLS FR] (0146),Electrical & Electronics,63.0,18.0,33.5,True
+11,0502,BRAKE SENSOR WIRE [BSW1 DOWN] (L+R) (0502),Electrical & Electronics,35.0,18.0,27.0,True
+11.2,02C4,BRAKE SENSOR WIRE [BSW2] [SQR_SINGLE] (02c4),Electrical & Electronics,17.0,18.0,25.0,True
+11.3,0818,BRAKE SENSOR WIRE [BSW3] (ROUND_SINGLE) (0818),Electrical & Electronics,20.0,18.0,25.0,True
+11.4,0897,BRAKE SENSOR WIRE [BSW4 SIDE] (L+R) (0897),Electrical & Electronics,50.0,18.0,14.0,True
+12,2F51,BRAKE SENSOR WIRE [BSW5] (2f51),Electrical & Electronics,30.0,18.0,20.0,True
+13,02BC,MOTOR CABLE 1000W ORANGE (02bc),Braking & Cables,229.9,18.0,40.0,True
+14,1CAA,MOTOR CABLE 1200W ORANGE (1caa),Braking & Cables,249.9,18.0,40.0,True
+15,1A9C,WHEEL RIM [DISC 300-10'] (1a9c),Braking & Cables,899.0,18.0,106.08,True
+16,0D5B,WHEEL RIM [DISC 300-12 (BIG) (0d5b),Braking & Cables,1490.0,18.0,175.82,True
+17,1C30,HAL SENSOR [41F] (1c30),Electrical & Electronics,9.9,18.0,3.0,True
+18,CAE-18,SENSOR PLATE [SMALL CURVE BLK] (290a) (e.rickshaw),Electrical & Electronics,19.9,18.0,3.0,True
+18.2,CAE-18_2,SENSOR PLATE 41F,Electrical & Electronics,55.0,18.0,35.0,True
+18.3,CAE-18_3,Sensor plate GREEN 41F-461AN-41F,Electrical & Electronics,46.0,18.0,35.0,True
+18.4,CAE-18_4,Sensor plate- RED,Electrical & Electronics,46.0,18.0,35.0,True
+19,05BD,SENSOR PLATE [41F-41F-41F] (05bd),Electrical & Electronics,35.0,18.0,40.0,True
+19.2,0A3D,SENSOR PLATE [RED 41F-461AN-41F] (0a3d),Electrical & Electronics,30.0,18.0,40.0,True
+20,01B6,CONNECTOR [MTR- CTRL] (6P+6P) (1W) (01b6),General EV Parts,35.0,18.0,10.0,True
+21,2B91,MTR - CTRL ONE WIRE (2b91),General EV Parts,40.0,18.0,10.0,True
+22,2055,CONTROLLER WIRES WHITE SET OF 3 (2055),Electrical & Electronics,80.0,18.0,20.0,True
+23,2C19,CONTROLLER WIRES SET OF 5 (2c19),Electrical & Electronics,115.0,18.0,40.0,True
+24,26D7,CONTROLLER WIRES (6P+16P+8P) BLACK (26d7),Electrical & Electronics,149.9,18.0,19.0,True
+25,CAE-25,WIRING HARNESS (SMART- IMP) (746),Electrical & Electronics,700.0,18.0,82.6,True
+26,26CD,CONT. (SMART) [BLK 48/60/72V+32A] (26cd),General EV Parts,1100.0,18.0,190.0,True
+27,26CF,CONT. (SMART) [BLK 48/60/72V+35A] (26cf),General EV Parts,1200.0,18.0,200.0,True
+28,2C04,SB 50 2 PCS WITH WIRE+BRACKET (2c04),General EV Parts,79.0,18.0,15.0,True
+29,00D2,IEC MALE CONNECTER -SPRING CAP 12 AWG (00d2),General EV Parts,25.0,18.0,15.0,True
+30,0143,IEC CABLE MOUNT FEM CONNECTER (0143),Braking & Cables,17.0,18.0,18.0,True
+31,0B1F,SHOCKER DISC 30MM 10INCH (0b1f),Braking & Cables,900.0,18.0,145.0,True
+31.2,2C5E,SHOCKER DISC SINGLE LGT 27 MM (2c5e),Braking & Cables,850.0,18.0,145.0,True
+31.3,02F0,SHOCKER DISC 27MM VSP SILVER (02f0),Braking & Cables,900.0,18.0,145.0,True
+32,024D,SHOCKER ROD 31MM (024d),"Suspension, Chassis & Hardware",295.0,18.0,50.0,True
+33,CAE-33,SHOCKER ROD 27MM (244),"Suspension, Chassis & Hardware",275.0,18.0,50.0,True
+34,1CAC,SHOCKER ROD 30MM (1cac),"Suspension, Chassis & Hardware",285.0,18.0,50.0,True
+35,1C8E,SUSPENSION 10.5 INCH ORANGE LINE (1c8e),General EV Parts,350.0,18.0,170.0,True
+35.2,0938,SUSPENSION REAR LOADER 10.5 INCH BLK (0938),General EV Parts,500.0,18.0,180.0,True
+36,0B11,SUSPENSION REAR 13 INCH ORANGE LINE (0b11),General EV Parts,330.0,18.0,185.0,True
+36.2,0918,SUSPENSION REAR 13 INCH SILVER CAP (0918),General EV Parts,500.0,18.0,185.0,True
+37,024E,SHOCKER RUBBER 30MM (024e),"Suspension, Chassis & Hardware",36.0,18.0,10.0,True
+38,CAE-38,MUDTIE SUPPORT PLS (863),General EV Parts,115.0,18.0,10.0,True
+39,1D7F,SHOCKER OIL (1d7f),"Suspension, Chassis & Hardware",19.9,18.0,10.0,True
+40,CAE-40,BUSH SHOCKER (923)/ Jhula Bush,"Suspension, Chassis & Hardware",20.0,18.0,5.0,True
+41,CAE-41,BUSH SWINGARM SML (2253)/ Jhula Bush,"Suspension, Chassis & Hardware",16.0,18.0,5.0,True
+41.2,CAE-41_2,SHOCKER BUSH (normal),"Suspension, Chassis & Hardware",5.0,18.0,3.0,True
+42,3146,HANDLE BAR [V-SHAP] (3146),General EV Parts,395.0,18.0,50.0,True
+42.2,03CB,HANDLE TEE [18 INCH 27MM] (03cb),General EV Parts,340.0,18.0,115.0,True
+43,CAE-43,FOOTREST [LADIES] (IRON) (101),"Suspension, Chassis & Hardware",139.9,18.0,50.0,True
+44,05C4,GENTS FOOTREST PUSH SILVER (05c4),"Suspension, Chassis & Hardware",120.0,18.0,30.0,True
+45,0DE2,GENTS FOOTREST WITH BOLT (0de2),"Suspension, Chassis & Hardware",80.5,18.0,20.0,True
+46,0DE4,GENTS FOOTREST PVC (0de4),"Suspension, Chassis & Hardware",47.0,18.0,12.0,True
+47,2B93,SIDE FOOTREST TSV ICUB (2b93),"Suspension, Chassis & Hardware",46.0,18.0,25.0,True
+48,037A,SIDE STAND COMMON (037a),"Suspension, Chassis & Hardware",45.0,18.0,20.0,True
+48.2,CAE-48_2,SIDE STAND BOLT EV,"Suspension, Chassis & Hardware",8.0,18.0,5.0,True
+49,2286,MAIN STAND COMMON (2286),"Suspension, Chassis & Hardware",295.0,18.0,34.81,True
+49.2,CAE-49_2,MAIN STAND BOLT,"Suspension, Chassis & Hardware",7.0,18.0,5.0,True
+50,093B,BRAKESHOE 110 MM WITH BOX YELLOW (093b),Braking & Cables,49.9,18.0,15.0,True
+50.2,1D82,BRAKESHOE With BOX 130MM (1d82),Braking & Cables,55.9,18.0,12.0,True
+51,0E55,DISC PAD [DP101 HEAVY] (0e55),Braking & Cables,49.9,18.0,20.0,True
+52,04DE,DISC PAD [DP03 VSP] (04de),Braking & Cables,49.9,18.0,20.0,True
+53,00C7,SEAT CABLE [LONG] (00c7),Braking & Cables,50.0,18.0,20.0,True
+54,09AD-54,BRAKE CABLE [HD 78 INCH] (HEAVY) (09ad),Braking & Cables,45.9,18.0,15.0,True
+54.2,09AD-54_2,BRAKE CABLE [HD 74 INCH] (HEAVY) (09ad),Braking & Cables,45.9,18.0,15.0,True
+55,3394,FRONT TOP COVER SL MODL (3394),Body Panels & Accessories,395.0,18.0,60.0,True
+56,23D5,FRONT PANEL SL MODL W/O PAINT (23d5),Body Panels & Accessories,695.0,18.0,100.0,True
+57,2C86-57,METER DECORATION SL MODL (RED) (2c86),Electrical & Electronics,195.0,18.0,30.0,True
+58,031C,VISOR SL MODL (RED) (031c),Body Panels & Accessories,295.0,18.0,34.81,True
+59,3395,FRONT PANEL SL MODL (RED) (3395),Body Panels & Accessories,895.0,18.0,105.61,True
+60,2C3F-60,SIDE PANELS SL MODL (RED) (2c3f),Body Panels & Accessories,895.0,18.0,105.61,True
+61,3393,SIDE TRIM SL MODL (RED) (3393),"Suspension, Chassis & Hardware",595.0,18.0,75.0,True
+62,2C86-62,METER DECORATION SL MODL (WHITE) (2c86),Electrical & Electronics,195.0,18.0,40.0,True
+63,0CC6,VISOR SL MODL (WHITE) (0cc6),Body Panels & Accessories,195.0,18.0,30.0,True
+64,3397,FRONT PANEL SL MODL (WHITE) (3397),Body Panels & Accessories,890.0,18.0,105.02,True
+65,3398,SIDE PANELS SL MODL (WHITE) (3398),Body Panels & Accessories,895.0,18.0,105.61,True
+66,04BF,SIDE TRIM SL MODL (WHITE) (04bf),"Suspension, Chassis & Hardware",595.0,18.0,70.21,True
+67,3399,METER DECORATION SL MODL (BLK) (3399),Electrical & Electronics,195.0,18.0,25.0,True
+68,339A,VISOR SL MODL (BLK) (339a),Body Panels & Accessories,295.0,18.0,40.0,True
+69,339B,FRONT PANEL SL MODL (BLK) (339b),Body Panels & Accessories,895.0,18.0,105.61,True
+70,2C3F-70,SIDE PANEL SL MODL (BLK) (2c3f),Body Panels & Accessories,895.0,18.0,105.61,True
+71,353D,FRONT TOP COVER DL MODL (353d),Body Panels & Accessories,395.0,18.0,60.0,True
+72,3540,SIDE PANELS DL MODL (BLK) (3540),Body Panels & Accessories,595.0,18.0,80.0,True
+73,3541,SIDE TRIM DL MODL (BLK) (3541),"Suspension, Chassis & Hardware",595.0,18.0,75.0,True
+74,31F3,CHAIN COVER SET ACTVA SAC3 (31f3),Body Panels & Accessories,250.0,18.0,35.0,True
+75,CAE-75,MF1 [BLK SML MUDGAD] (942),General EV Parts,100.0,18.0,11.8,True
+76,00BE,MUDGAD BACK [RM2 COMN] (00be),General EV Parts,99.9,18.0,22.0,True
+77,093C,VIN COVER (093c),Body Panels & Accessories,10.0,18.0,10.0,True
+78,00BF,SWINGARM COVER SAC1 (00bf),Body Panels & Accessories,89.9,18.0,20.0,True
+79,03D7,INNER FENDER IF1 (03d7),General EV Parts,59.9,18.0,25.0,True
+80,2350,NUMBER PLATE GREEN (2350),General EV Parts,9.9,18.0,2.0,True
+81,2032,STL GUAD SL MODL (2032),"Suspension, Chassis & Hardware",499.0,18.0,240.0,True
+82,CAE-82,STL GUAD DL MODL (940),"Suspension, Chassis & Hardware",510.0,18.0,240.0,True
+83,034F,RAXENE UNIVERSAL (034f),General EV Parts,79.8,18.0,30.0,True
+84,1D3B,RAIN COVER (1d3b),Body Panels & Accessories,129.8,18.0,30.0,True
+85,1D83,COMMON MAT (1d83),Body Panels & Accessories,69.9,18.0,30.0,True
+86,0B5E,10A BLACK with LIGHT FUSE CONVERTOR (0b5e),Lighting,110.0,18.0,25.0,True
+87,3374,TRANSVERTOR 6A ALUM (SML) (3374),General EV Parts,89.9,18.0,30.0,True
+88,CAE-88,SPEEDOMETER [LED VSP BLK] (847),Electrical & Electronics,299.0,18.0,60.0,True
+88.2,0838,SPEEDOMETER [LED HEXA BLK] (0838),Electrical & Electronics,299.0,18.0,60.0,True
+89,CAE-89,GLS COVER TUNW HEXA BLK (2339)/ Eagle,Body Panels & Accessories,67.0,18.0,20.0,True
+89.2,CAE-89_2,EV METER GLASS MAGNUS BLACK,Electrical & Electronics,65.0,18.0,20.0,True
+89.3,CAE-89_3,EV METER GLASS MINI VSP BLK,Electrical & Electronics,65.0,18.0,20.0,True
+89.4,CAE-89_4,METER GLASS OVAL,Electrical & Electronics,66.0,18.0,20.0,True
+90,0D2B,MIRROR FANCY (0d2b),Body Panels & Accessories,80.0,18.0,28.0,True
+91,0A2F,MIRROR CHROME ROUND (0a2f),Body Panels & Accessories,129.9,18.0,35.0,True
+92,02B2,BULB [LED LB1] (02b2),Lighting,41.0,18.0,27.0,True
+92.2,CAE-92_2,LED OVAL,General EV Parts,70.0,18.0,25.0,True
+93,1DE9,BULB [LED LB3 LEG] (1de9),Lighting,59.9,18.0,25.0,True
+94,0E57,BULB [LED LENS] (0e57),Lighting,69.9,18.0,30.0,True
+95,1B51,BULB [INDICATOR ORANGE] (1b51),Lighting,2.6,18.0,9.0,True
+95.2,CAE-95_2,INDICATOR BULB T-10 (Capcul),Lighting,2.0,18.0,6.5,True
+96,CAE-96,BULB [TAIL LIGHT] (591),Lighting,5.5,18.0,13.0,True
+96.2,CAE-96_2,BULB [TAIL LIGHT] (591) 1016,Lighting,5.5,18.0,13.0,True
+97,031F,REFLECTOR [RED] (031f),General EV Parts,10.0,18.0,5.0,True
+98,0D71,REFLECTOR [ROUND YELLOW] (0d71),General EV Parts,10.0,18.0,5.0,True
+99,0CA0,HOLDER [INDICATOR] (H_IN) (0ca0),Lighting,19.9,18.0,15.0,True
+100,0CDD,HOLDER [BACKLIGHT] (H_OUT) (0cdd),Lighting,29.9,18.0,20.0,True
+101,0CC2,HOLDER [CAPSULE] (0cc2),General EV Parts,19.9,18.0,12.0,True
+102,0CCA,HOLDER [HEADLIGHT] (0cca),Lighting,45.0,18.0,28.0,True
+103,2C1A,HOLDER HEADLIGHT H+2D (2c1a),Lighting,35.0,18.0,38.0,True
+104,037B,HOLDER [TAILLIGHT +3 OUT] (037b),Lighting,49.0,18.0,25.0,True
+105,09C1,LOADER INDICATOR LGT (LEFT+RGT) (09c1),Lighting,149.9,18.0,20.0,True
+106,2E83,MUSIC SYSTEM (2e83),General EV Parts,750.0,18.0,100.0,True
+107,CAE-107,EV MCB 40A (282),Electrical & Electronics,50.0,18.0,20.0,True
+107.2,CAE-107_2,EV MCB 63A (282),Electrical & Electronics,55.0,18.0,20.0,True
+108,1C1A,SENSOR SIDE STAND (1c1a),Electrical & Electronics,70.0,18.0,25.0,True
+109,00C9,USB CABLE [U1 SML] (00c9),Braking & Cables,60.0,18.0,15.0,True
+110,CAE-110,CONNECTOR FEMALE PINS - 100 PCS,General EV Parts,75.0,18.0,30.0,True
+111,CAE-111,CONNECTOR MALE PINS - 100 PCS,General EV Parts,75.0,18.0,30.0,True
+112,CAE-112,COUPLER [2 PIN] (M+F) (0c56) (10p),General EV Parts,31.0,18.0,4.0,True
+113,CAE-113,COUPLER [3 PIN] (M+F) (05ff) (10p),General EV Parts,42.0,18.0,5.0,True
+114,CAE-114,COUPLER [4 PIN] (M+F) (1be8) (10p),General EV Parts,62.0,18.0,5.0,True
+115,CAE-115,COUPLER [6 PIN] (M+F) (0da5) (10p),General EV Parts,86.0,18.0,7.0,True
+115.2,CAE-115_2,6 Pin Wireless Controller Connector - 5Pc,Electrical & Electronics,80.0,18.0,15.0,True
+115.3,CAE-115_3,8 Pin Wireless Contorller Connector - 5PCS,General EV Parts,107.0,18.0,20.0,True
+115.4,CAE-115_4,16 Pin Wireless Contorller Connector - 5PCS,General EV Parts,133.0,18.0,20.0,True
+116,0CFD,COUPLER [TRI PIN] (M+F) (0cfd),General EV Parts,7.0,18.0,0.5,True
+117,CAE-117,THIMBLE [HORN] 100pc,Electrical & Electronics,100.0,18.0,30.0,True
+118,1B4F,THIMBLE [ BATTERY CLIP] (1b4f),General EV Parts,3.0,18.0,0.5,True
+119,28D4,AXEL (28d4),General EV Parts,39.0,18.0,30.0,True
+119.2,CAE-119_2,HANDLE BUSH,"Suspension, Chassis & Hardware",7.0,18.0,5.0,True
+119.3,CAE-119_3,HANDLE BOLT,General EV Parts,7.5,18.0,5.0,True
+120,CAE-120,NUT [NB01 CHARGING ENTRY NUTBOLT] (486),General EV Parts,1.9,18.0,0.5,True
+121,048A,NUT [NB03 REAR CARRIER BOLT] (048a),General EV Parts,3.9,18.0,0.6,True
+122,CAE-122,NUT [NB04 PLS ASSY 10x13] (495)/ Body Screw small -100 PCS,Body Panels & Accessories,60.0,18.0,30.0,True
+122.2,CAE-122_2,Body Screw Big -100 PCS,Body Panels & Accessories,70.0,18.0,30.0,True
+122.3,CAE-122_3,CONTROLLER BOLT- PACK OF 5,Electrical & Electronics,10.0,18.0,15.0,True
+122.4,CAE-122_4,BATTERY BOLT- 100PCS,General EV Parts,165.0,18.0,30.0,True
+123,00FE,NUT [NB05 SEAT LOCK BOARD BOLT] (00fe),Locks & Security,1.9,18.0,0.4,True
+124,054B,NUT [NB06 10MM BOLT] (054b),General EV Parts,3.95,18.0,0.6,True
+125,049E,NUT [NB08] (049e),General EV Parts,1.95,18.0,0.5,True
+127,CAE-127,"NUT [NB10 NOSE SUS PATTI] (048c)/ 
+Nose Clip/ Body Screw Patti - 100 PCS",Body Panels & Accessories,85.0,18.0,40.0,True
+127.2,CAE-127_2,10 NO FLINGE NUT - 100 PCS,General EV Parts,89.0,18.0,24.0,True
+128,1DB0,NUT [NB19 SENSOR BOLT] (1db0),Electrical & Electronics,2.0,18.0,0.5,True
+129,2460,NUT [NB22 MOTOR PATTI] (2460),General EV Parts,19.8,18.0,3.0,True
+130,CAE-130,"NUT [NB23 LN KEY BLK BIG] (2683)/ 
+MOTOR BOLT - 50PCS",Locks & Security,75.0,18.0,38.0,True
+131,28D2,NUT [NB25 8MM STAND SENSOR BOLT] (28d2),Electrical & Electronics,18.9,18.0,4.0,True
+132,28D3,NUT [NB26 10MM STAND SENSOR BOLT] (28d3),Electrical & Electronics,19.8,18.0,5.0,True
+133,1C03,BAG HOOK BIG (1c03),General EV Parts,8.0,18.0,9.0,True
+134,017D,HORN (RGT) (017d),Electrical & Electronics,48.0,18.0,20.0,True
+135,1BD5,NALKI L-TYPE (1bd5),General EV Parts,9.0,18.0,30.0,True
+136,03AF,SPRING [SIDE STAND] (03af),"Suspension, Chassis & Hardware",6.0,18.0,6.7,True
+137,1B6D,SPRING [MAIN STAND] (1b6d),"Suspension, Chassis & Hardware",7.5,18.0,8.0,True
+137.2,CAE-137_2,Brake Shoe Spring,Braking & Cables,2.0,18.0,2.64,True
+138,CAE-138,TIE WHITE [L-PACKET] (460),General EV Parts,53.0,18.0,35.0,True
+139,1BB0,BRAKE OIL DOT3 (1bb0),Braking & Cables,25.0,18.0,10.0,True
+140,26FA,[PAINT BODY RED] (26fa),Body Panels & Accessories,79.0,18.0,50.0,True
+141,2827,[PAINT BODY SILVER] (2827),Body Panels & Accessories,79.0,18.0,50.0,True
+142,2826,[PAINT BODY WHITE] (2826),Body Panels & Accessories,79.0,18.0,50.0,True
+143,01E4,TYRE [90/100-10 JK] (01e4),General EV Parts,795.0,18.0,110.0,True
+144,234F,TYRE [90/90-12 BIG] (234f),General EV Parts,895.0,18.0,120.0,True
+145,CAE-145,Motor/Controller/Throttle Testing Device,Electrical & Electronics,390.0,18.0,750.0,True
+146,CAE-146,3 PIN WATERPROOF FLASHER WITH BUZZER,Electrical & Electronics,44.0,18.0,14.0,True
+147,00CA,PLATE DRUM 10 INCH (00ca),General EV Parts,695.0,18.0,600.0,True
+148,CAE-148,STAND RUBBER - RECTANGLE,"Suspension, Chassis & Hardware",4.0,18.0,3.0,True
+149,CAE-149,STAND RUBBER - ROUND BIG,"Suspension, Chassis & Hardware",4.0,18.0,3.0,True
+150,CAE-150,STAND RUBBER - ROUND SMALL,"Suspension, Chassis & Hardware",2.1,18.0,2.0,True
+151,CAE-151,ROUND RUBBER - BIG,General EV Parts,3.5,18.0,2.5,True
+152,CAE-152,Shocker Seal 27,"Suspension, Chassis & Hardware",12.0,18.0,7.0,True
+153,CAE-153,Shocker Seal 30,"Suspension, Chassis & Hardware",12.0,18.0,7.0,True
+154,CAE-154,Shocker Seal 31,"Suspension, Chassis & Hardware",12.0,18.0,7.0,True
+155,CAE-155,Motor Seal - Small,General EV Parts,13.0,18.0,5.0,True
+156,CAE-156,Motor Seal - Big,General EV Parts,14.0,18.0,5.0,True
+157,0144,REMOTE KIT R2 (WIRELESS) (0144),General EV Parts,220.0,18.0,35.0,True
+158,CAE-158,LOADER LOCK - TYP1,Locks & Security,46.0,18.0,25.0,True
+159,CAE-159,LOADER LOCK - TYP2,Locks & Security,40.0,18.0,25.0,True
+160,CAE-160,Oki Lock -17/27MM,Locks & Security,130.0,18.0,25.0,True
+161,CAE-161,Digi Lock Patti,Locks & Security,1.8,18.0,1.5,True
+162,CAE-162,Digi Lock Holder,Locks & Security,9.0,18.0,3.0,True
+163,CAE-163,Lever Disc,Braking & Cables,55.0,18.0,40.0,True
+164,CAE-164,Lever Drum No 6,Braking & Cables,55.0,18.0,40.0,True
+82.1,CAE-82_1,STL GUAD ACTIVA MODL,"Suspension, Chassis & Hardware",595.0,18.0,190.0,True

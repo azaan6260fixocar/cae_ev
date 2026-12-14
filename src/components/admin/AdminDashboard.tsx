@@ -1,0 +1,594 @@
+import React, { useState } from 'react';
+import { localDB } from '../../lib/supabase';
+import { Product, UserProfile } from '../../types';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, DollarSign, Package, CheckCircle, AlertCircle } from 'lucide-react';
+
+interface AdminDashboardProps {
+  currentUser: UserProfile;
+}
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) => {
+  const [subTab, setSubTab] = useState<'catalog' | 'employees' | 'audit'>('catalog');
+  const [products, setProducts] = useState<Product[]>(localDB.getProducts());
+  const [users, setUsers] = useState<UserProfile[]>(localDB.getUsers());
+  const [search, setSearch] = useState('');
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
+  const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [notification, setNotification] = useState<string | null>(null);
+
+  // New product form state
+  const [newSku, setNewSku] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newCategory, setNewCategory] = useState('General EV Parts');
+  const [newBasePrice, setNewBasePrice] = useState('500');
+  const [newGst, setNewGst] = useState('18');
+  const [newMargin, setNewMargin] = useState('50');
+
+  // New user form state
+  const [userEmail, setUserEmail] = useState('');
+  const [userPassword, setUserPassword] = useState('password123');
+  const [userFullName, setUserFullName] = useState('');
+  const [userRole, setUserRole] = useState<'admin' | 'manager' | 'dealer' | 'accountant' | 'packager'>('dealer');
+  const [userBranch, setUserBranch] = useState('F1');
+
+  const filteredProducts = products.filter(p =>
+    p.name.toLowerCase().includes(search.toLowerCase()) ||
+    p.sku.toLowerCase().includes(search.toLowerCase()) ||
+    p.category.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const handleSaveProduct = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingProduct) {
+      localDB.saveProduct(editingProduct);
+      setEditingProduct(null);
+      setNotification('Product & pricing updated successfully.');
+    } else {
+      const prod: Product = {
+        id: 'p_' + Date.now(),
+        serial_no: String(products.length + 1),
+        sku: newSku,
+        name: newName,
+        category: newCategory,
+        base_price: parseFloat(newBasePrice) || 0,
+        gst_percent: parseFloat(newGst) || 18,
+        default_margin_amount: parseFloat(newMargin) || 0,
+        is_active: true
+      };
+      localDB.saveProduct(prod);
+      setShowAddProductModal(false);
+      setNewSku('');
+      setNewName('');
+      setNotification('New product added to catalog.');
+    }
+    setProducts([...localDB.getProducts()]);
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  const handleDeleteProduct = (id: string) => {
+    if (confirm('Are you sure you want to delete this product?')) {
+      localDB.deleteProduct(id);
+      setProducts([...localDB.getProducts()]);
+      setNotification('Product deleted.');
+      setTimeout(() => setNotification(null), 3000);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: userEmail,
+          password: userPassword,
+          full_name: userFullName,
+          role: userRole,
+          branch_code: userBranch
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const newUser: UserProfile = {
+          id: data.userId || 'usr_' + Date.now(),
+          full_name: userFullName,
+          email: userEmail,
+          role: userRole,
+          branch_code: userBranch,
+          is_active: true
+        };
+        localDB.saveUser(newUser);
+        setUsers([...localDB.getUsers()]);
+        setShowAddUserModal(false);
+        setUserEmail('');
+        setUserFullName('');
+        setNotification(`Employee / Dealer ${userFullName} created successfully!`);
+      } else {
+        alert(data.error || 'Failed to create user');
+      }
+    } catch {
+      // Fallback local creation
+      const newUser: UserProfile = {
+        id: 'usr_' + Date.now(),
+        full_name: userFullName,
+        email: userEmail,
+        role: userRole,
+        branch_code: userBranch,
+        is_active: true
+      };
+      localDB.saveUser(newUser);
+      setUsers([...localDB.getUsers()]);
+      setShowAddUserModal(false);
+      setNotification('User created successfully in local mode.');
+    }
+    setTimeout(() => setNotification(null), 3500);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Sub Nav & Title */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+        <div>
+          <div className="flex items-center space-x-2 text-indigo-600 font-semibold text-xs uppercase tracking-wider mb-1">
+            <Shield className="w-4 h-4" />
+            <span>Admin Control Center</span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900">EV Spare Parts Master & Employee Management</h1>
+          <p className="text-xs text-slate-500 mt-1">Manage base prices, GST rates, branch markups, and secure role permissions.</p>
+        </div>
+
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setSubTab('catalog')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${subTab === 'catalog' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          >
+            Product Catalog ({products.length})
+          </button>
+          <button
+            onClick={() => setSubTab('employees')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${subTab === 'employees' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          >
+            Employees & Roles ({users.length})
+          </button>
+          <button
+            onClick={() => setSubTab('audit')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${subTab === 'audit' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          >
+            Price Audit Log
+          </button>
+        </div>
+      </div>
+
+      {notification && (
+        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 text-xs rounded-2xl flex items-center space-x-2">
+          <CheckCircle className="w-4 h-4 text-emerald-600" />
+          <span>{notification}</span>
+        </div>
+      )}
+
+      {/* CATALOG SUB-TAB */}
+      {subTab === 'catalog' && (
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                placeholder="Search SKU, name, category..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <button
+              onClick={() => setShowAddProductModal(true)}
+              className="w-full sm:w-auto flex items-center justify-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Product</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <th className="p-3.5">SKU / Serial</th>
+                  <th className="p-3.5">Part Name</th>
+                  <th className="p-3.5">Category</th>
+                  <th className="p-3.5 text-right">Base Price (₹)</th>
+                  <th className="p-3.5 text-right">GST %</th>
+                  <th className="p-3.5 text-right">Margin (₹)</th>
+                  <th className="p-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredProducts.map(p => (
+                  <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="p-3.5 font-mono font-bold text-indigo-600">{p.sku}</td>
+                    <td className="p-3.5 font-medium text-slate-900 max-w-xs truncate">{p.name}</td>
+                    <td className="p-3.5 text-slate-500"><span className="px-2 py-1 bg-slate-100 rounded-md text-[11px]">{p.category}</span></td>
+                    <td className="p-3.5 text-right font-semibold text-slate-900">₹{p.base_price.toFixed(2)}</td>
+                    <td className="p-3.5 text-right text-slate-600">{p.gst_percent}%</td>
+                    <td className="p-3.5 text-right text-emerald-600 font-medium">₹{p.default_margin_amount.toFixed(2)}</td>
+                    <td className="p-3.5 text-right space-x-2">
+                      <button
+                        onClick={() => setEditingProduct(p)}
+                        className="p-1.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 rounded-lg transition-colors"
+                        title="Edit Product"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      {currentUser.role === 'admin' && (
+                        <button
+                          onClick={() => handleDeleteProduct(p.id)}
+                          className="p-1.5 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-lg transition-colors"
+                          title="Delete Product"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* EMPLOYEES SUB-TAB */}
+      {subTab === 'employees' && (
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">System Users & Role Matrix</h3>
+              <p className="text-xs text-slate-500">Users created here use Supabase Auth & service role security.</p>
+            </div>
+            <button
+              onClick={() => setShowAddUserModal(true)}
+              className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add Employee / Dealer</span>
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <th className="p-3.5">Full Name</th>
+                  <th className="p-3.5">Email</th>
+                  <th className="p-3.5">Role</th>
+                  <th className="p-3.5">Branch Code</th>
+                  <th className="p-3.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {users.map(u => (
+                  <tr key={u.id} className="hover:bg-slate-50/80">
+                    <td className="p-3.5 font-bold text-slate-900">{u.full_name}</td>
+                    <td className="p-3.5 text-slate-600">{u.email}</td>
+                    <td className="p-3.5">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="p-3.5 font-mono text-slate-600">{u.branch_code || 'HQ'}</td>
+                    <td className="p-3.5">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${u.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                        {u.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* AUDIT LOG SUB-TAB */}
+      {subTab === 'audit' && (
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div className="flex items-center space-x-2 mb-4">
+            <History className="w-5 h-5 text-indigo-600" />
+            <h3 className="text-base font-bold text-slate-900">Product Price Change Audit Log</h3>
+          </div>
+          <p className="text-xs text-slate-500 mb-6">Every price edit made by administrators is logged automatically via PostgreSQL triggers.</p>
+
+          <div className="space-y-3">
+            {localDB.getPriceHistory().length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-8">No price changes logged yet. Try editing a product base price!</p>
+            ) : (
+              localDB.getPriceHistory().map(h => {
+                const prod = products.find(p => p.id === h.product_id);
+                return (
+                  <div key={h.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-slate-900">{prod?.name || 'EV Part'} <span className="font-mono text-indigo-600">({prod?.sku})</span></p>
+                      <p className="text-slate-500 mt-1">
+                        Base Price: <span className="line-through text-rose-500">₹{h.old_base_price}</span> ➔ <span className="text-emerald-600 font-bold">₹{h.new_base_price}</span> | GST: {h.old_gst_percent}% ➔ {h.new_gst_percent}%
+                      </p>
+                    </div>
+                    <div className="text-right text-[11px] text-slate-400">
+                      {new Date(h.changed_at).toLocaleString()}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* EDIT PRODUCT MODAL */}
+      {editingProduct && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900 mb-1">Edit Product & Pricing</h3>
+            <p className="text-xs text-slate-500 mb-4">Updating base price immediately updates rates across all branches.</p>
+            
+            <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Product Name</label>
+                <input
+                  type="text"
+                  value={editingProduct.name}
+                  onChange={e => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Base Price (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.base_price}
+                    onChange={e => setEditingProduct({ ...editingProduct, base_price: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">GST %</label>
+                  <select
+                    value={editingProduct.gst_percent}
+                    onChange={e => setEditingProduct({ ...editingProduct, gst_percent: parseFloat(e.target.value) || 18 })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value={0}>0%</option>
+                    <option value={5}>5% (Chargers)</option>
+                    <option value={12}>12%</option>
+                    <option value={18}>18% (Parts)</option>
+                    <option value={28}>28%</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Default Margin Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editingProduct.default_margin_amount}
+                  onChange={e => setEditingProduct({ ...editingProduct, default_margin_amount: parseFloat(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADD USER MODAL */}
+      {showAddUserModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900 mb-1">Create Employee or Dealer Account</h3>
+            <p className="text-xs text-slate-500 mb-4">Calls /api/admin/users using Supabase service role.</p>
+
+            <form onSubmit={handleCreateUser} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Rahul Motors"
+                  value={userFullName}
+                  onChange={e => setUserFullName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Email Address</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="dealer@cae.ev"
+                  value={userEmail}
+                  onChange={e => setUserEmail(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Password</label>
+                <input
+                  type="password"
+                  required
+                  value={userPassword}
+                  onChange={e => setUserPassword(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Role</label>
+                  <select
+                    value={userRole}
+                    onChange={e => setUserRole(e.target.value as any)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 capitalize"
+                  >
+                    <option value="dealer">Dealer</option>
+                    <option value="manager">Manager</option>
+                    <option value="accountant">Accountant</option>
+                    <option value="packager">Packager</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Branch Code</label>
+                  <select
+                    value={userBranch}
+                    onChange={e => setUserBranch(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {localDB.getBranches().map(b => (
+                      <option key={b.code} value={b.code}>{b.code} - {b.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddUserModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md"
+                >
+                  Create Account
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADD PRODUCT MODAL */}
+      {showAddProductModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-lg font-bold text-slate-900 mb-1">Add New Spare Part</h3>
+            <p className="text-xs text-slate-500 mb-4">Add to 206-item master catalog.</p>
+
+            <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">SKU</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="CAE-207"
+                    value={newSku}
+                    onChange={e => setNewSku(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Category</label>
+                  <select
+                    value={newCategory}
+                    onChange={e => setNewCategory(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="Chargers">Chargers</option>
+                    <option value="Electrical & Electronics">Electrical & Electronics</option>
+                    <option value="Braking & Cables">Braking & Cables</option>
+                    <option value="Suspension, Chassis & Hardware">Suspension, Chassis & Hardware</option>
+                    <option value="Body Panels & Accessories">Body Panels & Accessories</option>
+                    <option value="General EV Parts">General EV Parts</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Part Name</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Premium Controller 48V"
+                  value={newName}
+                  onChange={e => setNewName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Base Price (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={newBasePrice}
+                    onChange={e => setNewBasePrice(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">GST %</label>
+                  <select
+                    value={newGst}
+                    onChange={e => setNewGst(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value={5}>5%</option>
+                    <option value={18}>18%</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Margin (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={newMargin}
+                    onChange={e => setNewMargin(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddProductModal(false)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md"
+                >
+                  Add Product
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};
