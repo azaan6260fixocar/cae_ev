@@ -37,9 +37,11 @@ export interface Product {
   compatible_models?: string[];
   min_order_qty?: number;
   image_url?: string;
-  base_price: number;
+  base_price: number; // Purchase price (ex-GST)
   gst_percent: number; // 0, 5, 12, 18, 28
-  default_margin_amount: number;
+  margin_percent?: number; // Margin % set by admin
+  default_margin_amount: number; // Computed margin amount (₹)
+  selling_price?: number; // Final selling price (incl. GST) visible to dealers & customers
   is_active: boolean;
   created_at?: string;
   updated_at?: string;

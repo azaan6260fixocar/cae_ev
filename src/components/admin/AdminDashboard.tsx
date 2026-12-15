@@ -11,7 +11,9 @@ import {
   saveOrderSettingsToSupabase,
   SupabaseAuthStatus,
   syncLocalImagesToSupabase,
+  upsertProductToSupabase,
 } from '../../lib/supabaseSync';
+import { calculateProductPricing, getProductPricing } from '../../lib/pricing';
 import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
 import { OrderApprovalBoard } from '../shared/OrderApprovalBoard';
 import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
@@ -99,10 +101,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [newCategory, setNewCategory] = useState('General EV Parts');
   const [newBasePrice, setNewBasePrice] = useState('500');
   const [newGst, setNewGst] = useState('18');
-  const [newMargin, setNewMargin] = useState('50');
+  const [newMarginPercent, setNewMarginPercent] = useState('15');
   const [newMinOrderQty, setNewMinOrderQty] = useState('1');
   const [newImageUrl, setNewImageUrl] = useState('');
   const [newCompatibleModels, setNewCompatibleModels] = useState<string[]>(['Universal']);
+
+  const newProductPricing = useMemo(
+    () =>
+      calculateProductPricing(
+        parseFloat(newBasePrice) || 0,
+        parseFloat(newGst) || 0,
+        parseFloat(newMarginPercent) || 0
+      ),
+    [newBasePrice, newGst, newMarginPercent]
+  );
+
+  const editingProductPricing = useMemo(() => {
+    if (!editingProduct) return null;
+    const marginPct =
+      typeof editingProduct.margin_percent === 'number'
+        ? editingProduct.margin_percent
+        : getProductPricing(editingProduct).marginPercent;
+    return calculateProductPricing(
+      editingProduct.base_price,
+      editingProduct.gst_percent,
+      marginPct
+    );
+  }, [editingProduct]);
 
   const handleSaveMinOrderAmount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,39 +220,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingProduct) {
+      const marginPct =
+        typeof editingProduct.margin_percent === 'number'
+          ? editingProduct.margin_percent
+          : getProductPricing(editingProduct).marginPercent;
+      const pricing = calculateProductPricing(
+        editingProduct.base_price,
+        editingProduct.gst_percent,
+        marginPct
+      );
       const normalizedProduct: Product = {
         ...editingProduct,
+        base_price: pricing.purchasePrice,
+        gst_percent: pricing.gstPercent,
+        margin_percent: pricing.marginPercent,
+        default_margin_amount: pricing.marginAmount,
+        selling_price: pricing.sellingPrice,
         min_order_qty: Math.max(1, Math.floor(Number(editingProduct.min_order_qty) || 1)),
       };
       localDB.saveProduct(normalizedProduct);
-      if (supabase) {
-        try {
-          await supabase
-            .from('products')
-            .upsert(
-              {
-                serial_no: normalizedProduct.serial_no,
-                sku: normalizedProduct.sku,
-                name: normalizedProduct.name,
-                category: normalizedProduct.category,
-                compatible_models: normalizedProduct.compatible_models || ['Universal'],
-                base_price: normalizedProduct.base_price,
-                gst_percent: normalizedProduct.gst_percent,
-                default_margin_amount: normalizedProduct.default_margin_amount,
-                min_order_qty: normalizedProduct.min_order_qty,
-                image_url: normalizedProduct.image_url || null,
-                is_active: normalizedProduct.is_active,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'sku' }
-            );
-        } catch {
-          // Local copy already saved
-        }
-      }
+      await upsertProductToSupabase(normalizedProduct);
       setEditingProduct(null);
-      setNotification({ type: 'success', text: 'Product, pricing, MOQ, EV models & image updated successfully.' });
+      setNotification({
+        type: 'success',
+        text: `Updated "${normalizedProduct.name}" — Selling Price set to ₹${pricing.sellingPrice.toFixed(2)}.`,
+      });
     } else {
+      const pricing = calculateProductPricing(
+        parseFloat(newBasePrice) || 0,
+        parseFloat(newGst) || 0,
+        parseFloat(newMarginPercent) || 0
+      );
       const prod: Product = {
         id: 'p_' + Date.now(),
         serial_no: String(products.length + 1),
@@ -236,42 +259,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         category: newCategory,
         compatible_models: newCompatibleModels.length > 0 ? newCompatibleModels : ['Universal'],
         image_url: newImageUrl || undefined,
-        base_price: parseFloat(newBasePrice) || 0,
-        gst_percent: parseFloat(newGst) || 18,
-        default_margin_amount: parseFloat(newMargin) || 0,
+        base_price: pricing.purchasePrice,
+        gst_percent: pricing.gstPercent,
+        margin_percent: pricing.marginPercent,
+        default_margin_amount: pricing.marginAmount,
+        selling_price: pricing.sellingPrice,
         min_order_qty: Math.max(1, parseInt(newMinOrderQty, 10) || 1),
-        is_active: true
+        is_active: true,
       };
       localDB.saveProduct(prod);
-      if (supabase) {
-        try {
-          await supabase.from('products').upsert(
-            {
-              serial_no: prod.serial_no,
-              sku: prod.sku,
-              name: prod.name,
-              category: prod.category,
-              compatible_models: prod.compatible_models,
-              image_url: prod.image_url || null,
-              base_price: prod.base_price,
-              gst_percent: prod.gst_percent,
-              default_margin_amount: prod.default_margin_amount,
-              min_order_qty: prod.min_order_qty,
-              is_active: prod.is_active,
-            },
-            { onConflict: 'sku' }
-          );
-        } catch {
-          // Local copy saved
-        }
-      }
+      await upsertProductToSupabase(prod);
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
+      setNewMarginPercent('15');
       setNewMinOrderQty('1');
       setNewImageUrl('');
       setNewCompatibleModels(['Universal']);
-      setNotification({ type: 'success', text: 'New product added to catalog.' });
+      setNotification({
+        type: 'success',
+        text: `Added "${prod.name}" — Selling Price: ₹${pricing.sellingPrice.toFixed(2)} (visible to dealers & customers).`,
+      });
     }
     setProducts([...localDB.getProducts()]);
     setTimeout(() => setNotification(null), 4000);
@@ -597,15 +605,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <th className="p-3.5">Part Name</th>
                   <th className="p-3.5">EV Models</th>
                   <th className="p-3.5">Category</th>
-                  <th className="p-3.5 text-right">Base Price (₹)</th>
+                  <th className="p-3.5 text-right">Purchase Price (₹)</th>
                   <th className="p-3.5 text-right">GST %</th>
-                  <th className="p-3.5 text-right">Margin (₹)</th>
+                  <th className="p-3.5 text-right">Margin (%)</th>
+                  <th className="p-3.5 text-right">Selling Price (₹)</th>
                   <th className="p-3.5 text-center">Min Qty</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredProducts.map(p => (
+                {filteredProducts.map(p => {
+                  const pricing = getProductPricing(p);
+                  return (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="p-3.5">
                       <img
@@ -633,9 +644,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                       </div>
                     </td>
                     <td className="p-3.5 text-slate-500"><span className="px-2 py-1 bg-slate-100 rounded-md text-[11px]">{p.category}</span></td>
-                    <td className="p-3.5 text-right font-semibold text-slate-900">₹{p.base_price.toFixed(2)}</td>
-                    <td className="p-3.5 text-right text-slate-600">{p.gst_percent}%</td>
-                    <td className="p-3.5 text-right text-emerald-600 font-medium">₹{p.default_margin_amount.toFixed(2)}</td>
+                    <td className="p-3.5 text-right font-semibold text-slate-800">₹{pricing.purchasePrice.toFixed(2)}</td>
+                    <td className="p-3.5 text-right text-slate-600">{pricing.gstPercent}%</td>
+                    <td className="p-3.5 text-right">
+                      <span className="font-semibold text-emerald-700">{pricing.marginPercent.toFixed(1)}%</span>
+                      <span className="block text-[10px] text-slate-400">+₹{pricing.marginAmount.toFixed(2)}</span>
+                    </td>
+                    <td className="p-3.5 text-right">
+                      <span className="font-extrabold text-indigo-700">₹{pricing.sellingPrice.toFixed(2)}</span>
+                      <span className="block text-[10px] text-slate-400">Dealer Price</span>
+                    </td>
                     <td className="p-3.5 text-center">
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
@@ -649,7 +667,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     </td>
                     <td className="p-3.5 text-right space-x-2">
                       <button
-                        onClick={() => setEditingProduct(p)}
+                        onClick={() =>
+                          setEditingProduct({
+                            ...p,
+                            margin_percent: pricing.marginPercent,
+                            selling_price: pricing.sellingPrice,
+                          })
+                        }
                         className="p-1.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 rounded-lg transition-colors"
                         title="Edit Product"
                       >
@@ -666,7 +690,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -791,20 +816,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Base Price (₹)</label>
+                  <label className="block font-medium text-slate-700 mb-1">Purchase Price (₹)</label>
                   <input
                     type="number"
+                    min={0}
                     step="0.01"
                     value={editingProduct.base_price}
-                    onChange={e => setEditingProduct({ ...editingProduct, base_price: parseFloat(e.target.value) || 0 })}
+                    onChange={e =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        base_price: Math.max(0, parseFloat(e.target.value) || 0),
+                      })
+                    }
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">GST %</label>
+                  <label className="block font-medium text-slate-700 mb-1">GST Rate (%)</label>
                   <select
                     value={editingProduct.gst_percent}
-                    onChange={e => setEditingProduct({ ...editingProduct, gst_percent: parseFloat(e.target.value) || 18 })}
+                    onChange={e =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        gst_percent: parseFloat(e.target.value) || 0,
+                      })
+                    }
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value={0}>0%</option>
@@ -817,14 +853,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Default Margin Amount (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editingProduct.default_margin_amount}
-                    onChange={e => setEditingProduct({ ...editingProduct, default_margin_amount: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <label className="block font-medium text-slate-700 mb-1">Margin (%)</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={
+                        typeof editingProduct.margin_percent === 'number'
+                          ? editingProduct.margin_percent
+                          : getProductPricing(editingProduct).marginPercent
+                      }
+                      onChange={e =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          margin_percent: Math.max(0, parseFloat(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full pl-3 pr-7 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="absolute right-3 top-2 text-slate-400 font-bold">%</span>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Min Order Qty (MOQ)</label>
@@ -843,6 +892,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   />
                 </div>
               </div>
+
+              {editingProductPricing && (
+                <div className="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-2xl space-y-1.5 text-[11px]">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Purchase Price + {editingProductPricing.gstPercent}% GST (Landed Cost):</span>
+                    <span className="font-semibold text-slate-800">
+                      ₹{editingProductPricing.purchasePrice.toFixed(2)} + ₹{editingProductPricing.purchaseGstAmount.toFixed(2)} = ₹{editingProductPricing.landedCost.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Margin ({editingProductPricing.marginPercent.toFixed(1)}%):</span>
+                    <span className="font-semibold">+₹{editingProductPricing.marginAmount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-1.5 border-t border-indigo-200">
+                    <span className="font-bold text-indigo-950">Selling Price (Visible to Dealers &amp; Customers):</span>
+                    <span className="text-base font-black text-indigo-700">
+                      ₹{editingProductPricing.sellingPrice.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block font-medium text-slate-700 mb-1.5">
@@ -1072,9 +1142,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Base Price (₹)</label>
+                  <label className="block font-medium text-slate-700 mb-1">Purchase Price (₹)</label>
                   <input
                     type="number"
+                    min={0}
                     step="0.01"
                     value={newBasePrice}
                     onChange={e => setNewBasePrice(e.target.value)}
@@ -1082,25 +1153,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">GST %</label>
+                  <label className="block font-medium text-slate-700 mb-1">GST Rate (%)</label>
                   <select
                     value={newGst}
                     onChange={e => setNewGst(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value={5}>5%</option>
-                    <option value={18}>18%</option>
+                    <option value={0}>0%</option>
+                    <option value={5}>5% (Chargers)</option>
+                    <option value={12}>12%</option>
+                    <option value={18}>18% (Parts)</option>
+                    <option value={28}>28%</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Margin (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={newMargin}
-                    onChange={e => setNewMargin(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <label className="block font-medium text-slate-700 mb-1">Margin (%)</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={newMarginPercent}
+                      onChange={e => setNewMarginPercent(e.target.value)}
+                      className="w-full pl-3 pr-7 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="absolute right-3 top-2 text-slate-400 font-bold">%</span>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Min Order Qty (MOQ)</label>
@@ -1112,6 +1190,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     onChange={e => setNewMinOrderQty(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   />
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-indigo-50/80 border border-indigo-200 rounded-2xl space-y-1.5 text-[11px]">
+                <div className="flex justify-between text-slate-600">
+                  <span>Purchase Price + {newProductPricing.gstPercent}% GST (Landed Cost):</span>
+                  <span className="font-semibold text-slate-800">
+                    ₹{newProductPricing.purchasePrice.toFixed(2)} + ₹{newProductPricing.purchaseGstAmount.toFixed(2)} = ₹{newProductPricing.landedCost.toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-emerald-700">
+                  <span>Margin ({newProductPricing.marginPercent.toFixed(1)}%):</span>
+                  <span className="font-semibold">+₹{newProductPricing.marginAmount.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between items-center pt-1.5 border-t border-indigo-200">
+                  <span className="font-bold text-indigo-950">Selling Price (Visible to Dealers &amp; Customers):</span>
+                  <span className="text-base font-black text-indigo-700">
+                    ₹{newProductPricing.sellingPrice.toFixed(2)}
+                  </span>
                 </div>
               </div>
 

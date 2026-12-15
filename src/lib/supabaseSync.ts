@@ -1,5 +1,6 @@
 import { supabase, localDB } from './supabase';
 import { inferCompatibleModels } from '../data/seedData';
+import { getProductPricing } from './pricing';
 import { EvModel, Order, OrderSettings, OrderStatus, PaymentLedger, Product } from '../types';
 
 export interface SupabaseAuthStatus {
@@ -96,6 +97,51 @@ export function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string; 
   return { blob: new Blob([bytes], { type: mimeType }), mimeType, ext };
 }
 
+export async function upsertProductToSupabase(
+  product: Product
+): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const pricing = getProductPricing(product);
+
+  const basePayload = {
+    serial_no: product.serial_no,
+    sku: product.sku,
+    name: product.name,
+    category: product.category,
+    compatible_models:
+      product.compatible_models && product.compatible_models.length > 0
+        ? product.compatible_models
+        : inferCompatibleModels(product.name),
+    min_order_qty: Math.max(1, Number(product.min_order_qty) || 1),
+    base_price: pricing.purchasePrice,
+    gst_percent: pricing.gstPercent,
+    default_margin_amount: pricing.marginAmount,
+    is_active: product.is_active,
+    image_url: product.image_url || null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase
+    .from('products')
+    .upsert(
+      {
+        ...basePayload,
+        margin_percent: pricing.marginPercent,
+        selling_price: pricing.sellingPrice,
+      },
+      { onConflict: 'sku' }
+    );
+
+  if (error && /margin_percent|selling_price|column/i.test(error.message)) {
+    const { error: fallbackErr } = await supabase
+      .from('products')
+      .upsert(basePayload, { onConflict: 'sku' });
+    return fallbackErr ? { error: fallbackErr.message } : {};
+  }
+
+  return error ? { error: error.message } : {};
+}
+
 export async function uploadSingleProductToSupabase(
   product: Product,
   blob: Blob,
@@ -126,31 +172,13 @@ export async function uploadSingleProductToSupabase(
 
   const publicUrl = pub?.publicUrl ? `${pub.publicUrl}?v=${Date.now()}` : undefined;
 
-  const { error: dbErr } = await supabase
-    .from('products')
-    .upsert(
-      {
-        serial_no: product.serial_no,
-        sku: product.sku,
-        name: product.name,
-        category: product.category,
-        compatible_models:
-          product.compatible_models && product.compatible_models.length > 0
-            ? product.compatible_models
-            : inferCompatibleModels(product.name),
-        min_order_qty: Math.max(1, Number(product.min_order_qty) || 1),
-        base_price: product.base_price,
-        gst_percent: product.gst_percent,
-        default_margin_amount: product.default_margin_amount,
-        is_active: product.is_active,
-        image_url: publicUrl || product.image_url || null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'sku' }
-    );
+  const { error: dbErr } = await upsertProductToSupabase({
+    ...product,
+    image_url: publicUrl || product.image_url,
+  });
 
   if (dbErr) {
-    return { publicUrl, dbError: dbErr.message };
+    return { publicUrl, dbError: dbErr };
   }
 
   return { publicUrl };
@@ -248,25 +276,42 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
 
   if (error || !data || data.length === 0) return null;
 
-  const mapped: Product[] = data.map((row: any) => ({
-    id: row.id,
-    serial_no: row.serial_no || '',
-    sku: row.sku,
-    name: row.name,
-    category: row.category || 'General EV Parts',
-    compatible_models:
-      Array.isArray(row.compatible_models) && row.compatible_models.length > 0
-        ? row.compatible_models
-        : inferCompatibleModels(row.name),
-    min_order_qty: Math.max(1, Number(row.min_order_qty) || 1),
-    image_url: row.image_url || undefined,
-    base_price: Number(row.base_price) || 0,
-    gst_percent: Number(row.gst_percent) || 18,
-    default_margin_amount: Number(row.default_margin_amount) || 0,
-    is_active: row.is_active !== false,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
+  const mapped: Product[] = data.map((row: any) => {
+    const rawProduct: Product = {
+      id: row.id,
+      serial_no: row.serial_no || '',
+      sku: row.sku,
+      name: row.name,
+      category: row.category || 'General EV Parts',
+      compatible_models:
+        Array.isArray(row.compatible_models) && row.compatible_models.length > 0
+          ? row.compatible_models
+          : inferCompatibleModels(row.name),
+      min_order_qty: Math.max(1, Number(row.min_order_qty) || 1),
+      image_url: row.image_url || undefined,
+      base_price: Number(row.base_price) || 0,
+      gst_percent: Number(row.gst_percent) || 18,
+      margin_percent:
+        row.margin_percent !== null && row.margin_percent !== undefined
+          ? Number(row.margin_percent)
+          : undefined,
+      default_margin_amount: Number(row.default_margin_amount) || 0,
+      selling_price:
+        row.selling_price !== null && row.selling_price !== undefined && Number(row.selling_price) > 0
+          ? Number(row.selling_price)
+          : undefined,
+      is_active: row.is_active !== false,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+    const pricing = getProductPricing(rawProduct);
+    return {
+      ...rawProduct,
+      margin_percent: pricing.marginPercent,
+      default_margin_amount: pricing.marginAmount,
+      selling_price: pricing.sellingPrice,
+    };
+  });
 
   // Prefer Supabase image_url over stock placeholders, while keeping unsynced local data: URLs
   const existing = localDB.getProducts();

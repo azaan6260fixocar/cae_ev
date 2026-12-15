@@ -105,7 +105,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
           <div className="flex justify-end pt-4 border-t border-slate-200">
             <div className="w-64 space-y-2 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Subtotal (Base):</span>
+                <span>Taxable Subtotal:</span>
                 <span>₹{order.subtotal_base.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-slate-600">

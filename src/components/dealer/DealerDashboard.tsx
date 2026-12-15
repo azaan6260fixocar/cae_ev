@@ -7,6 +7,7 @@ import {
   pullOrderSettingsFromSupabase,
   pullProductsFromSupabase,
 } from '../../lib/supabaseSync';
+import { getProductPricing, round2 } from '../../lib/pricing';
 import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
 import { InvoiceModal } from '../shared/InvoiceModal';
 import {
@@ -68,16 +69,9 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
     syncData();
   }, []);
 
-  // Dynamic pricing calculation
+  // Selling price visible to dealers & customers (Purchase + GST + Margin %)
   const calculateFinalRate = (p: Product) => {
-    const baseWithGst = p.base_price * (1 + p.gst_percent / 100);
-    const transportAmt = baseWithGst * (branch.transport_surcharge_pct / 100);
-    const finalRate =
-      baseWithGst +
-      transportAmt +
-      p.default_margin_amount +
-      baseWithGst * (branch.dealer_markup_pct / 100);
-    return finalRate;
+    return getProductPricing(p).sellingPrice;
   };
 
   const getProductMoq = (p: Product) => Math.max(1, Number(p.min_order_qty) || 1);
@@ -121,17 +115,19 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
   };
 
   const cartItemCount = cart.reduce((s, i) => s + i.qty, 0);
-  const cartSubtotalBase = cart.reduce((sum, item) => sum + item.product.base_price * item.qty, 0);
-  const cartTotalGst = cart.reduce(
-    (sum, item) => sum + item.product.base_price * (item.product.gst_percent / 100) * item.qty,
-    0
+  const cartSubtotalTaxable = round2(
+    cart.reduce((sum, item) => sum + getProductPricing(item.product).sellingTaxableValue * item.qty, 0)
   );
-  const cartTotalTransport =
-    (cartSubtotalBase + cartTotalGst) * (branch.transport_surcharge_pct / 100);
-  const cartGrandTotal = cart.reduce(
-    (sum, item) => sum + calculateFinalRate(item.product) * item.qty,
-    0
+  const cartTotalGst = round2(
+    cart.reduce((sum, item) => sum + getProductPricing(item.product).sellingGstAmount * item.qty, 0)
   );
+  const cartSellingSubtotal = round2(
+    cart.reduce((sum, item) => sum + calculateFinalRate(item.product) * item.qty, 0)
+  );
+  const cartTotalTransport = round2(
+    cartSellingSubtotal * (branch.transport_surcharge_pct / 100)
+  );
+  const cartGrandTotal = round2(cartSellingSubtotal + cartTotalTransport);
 
   const minOrderAmount = orderSettings.min_order_amount || 0;
   const amountRemainingForMin = Math.max(0, minOrderAmount - cartGrandTotal);
@@ -150,23 +146,26 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
       branch_code: branch.code,
       status: 'pending', // PO Request waiting for Admin / Manager approval
       payment_status: 'unpaid', // Payment Pending until Admin / Manager confirms payment
-      subtotal_base: cartSubtotalBase,
+      subtotal_base: cartSubtotalTaxable,
       total_gst: cartTotalGst,
       total_transport: cartTotalTransport,
       grand_total: cartGrandTotal,
       amount_paid: 0,
       notes: enquiryNotes.trim() || undefined,
       created_at: new Date().toISOString(),
-      items: cart.map((item, idx) => ({
-        id: `item_${Date.now()}_${idx}`,
-        order_id: orderId,
-        product_id: item.product.id,
-        qty: item.qty,
-        unit_base_price: item.product.base_price,
-        gst_percent: item.product.gst_percent,
-        unit_final_rate: calculateFinalRate(item.product),
-        line_total: calculateFinalRate(item.product) * item.qty,
-      })),
+      items: cart.map((item, idx) => {
+        const pricing = getProductPricing(item.product);
+        return {
+          id: `item_${Date.now()}_${idx}`,
+          order_id: orderId,
+          product_id: item.product.id,
+          qty: item.qty,
+          unit_base_price: pricing.sellingTaxableValue,
+          gst_percent: item.product.gst_percent,
+          unit_final_rate: pricing.sellingPrice,
+          line_total: round2(pricing.sellingPrice * item.qty),
+        };
+      }),
     };
 
     localDB.saveOrder(newOrder);
@@ -268,7 +267,8 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
           </div>
           <h1 className="text-2xl font-extrabold text-white">EV Spare Parts Catalog &amp; Purchase Orders</h1>
           <p className="text-xs text-indigo-200 mt-1">
-            Category &amp; EV Model catalog • Dynamic rates (Base + GST + {branch.transport_surcharge_pct}% Transport)
+            Category &amp; EV Model catalog • Selling prices inclusive of GST
+            {branch.transport_surcharge_pct > 0 && ` (+ ${branch.transport_surcharge_pct}% branch transport at checkout)`}
             {minOrderAmount > 0 && (
               <> • Min Order Value: <strong className="text-amber-300">₹{minOrderAmount.toLocaleString()}</strong></>
             )}
@@ -525,7 +525,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                           <div className="flex items-end justify-between mb-3">
                             <div>
                               <p className="text-[10px] uppercase font-semibold text-slate-400">
-                                Rate per piece
+                                Selling Price
                               </p>
                               <p className="text-lg font-black text-indigo-600">
                                 ₹{finalRate.toFixed(2)}
@@ -533,7 +533,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                             </div>
                             <div className="text-right">
                               <p className="text-[10px] text-slate-500">
-                                GST: {p.gst_percent}% | Tr. {branch.transport_surcharge_pct}%
+                                Incl. {p.gst_percent}% GST
                               </p>
                               {moq > 1 && (
                                 <p className="text-[10px] font-semibold text-amber-700">
@@ -707,12 +707,16 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                 <h3 className="font-bold text-slate-900 text-sm">PO Request Summary</h3>
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between text-slate-600">
-                    <span>Subtotal (Base):</span>
-                    <span>₹{cartSubtotalBase.toFixed(2)}</span>
+                    <span>Taxable Subtotal:</span>
+                    <span>₹{cartSubtotalTaxable.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>GST (5% / 18%):</span>
                     <span>₹{cartTotalGst.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-800 font-semibold pt-1 border-t border-slate-200/70">
+                    <span>Items Total (Selling Price):</span>
+                    <span>₹{cartSellingSubtotal.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
                     <span>Transport ({branch.transport_surcharge_pct}%):</span>
