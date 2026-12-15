@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { localDB, supabase } from '../../lib/supabase';
 import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
-import { XlsxImageImportModal } from './XlsxImageImportModal';
+import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
 import { Product, UserProfile } from '../../types';
 import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload } from 'lucide-react';
 
@@ -127,11 +127,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     setTimeout(() => setNotification(null), 3500);
   };
 
-  const handleApplySheetImages = (updates: { productId: string; imageUrl: string }[]) => {
+  const handleApplySheetImages = (
+    updates: { productId: string; imageUrl: string }[],
+    summary: ImageSyncSummary
+  ) => {
     const updated = localDB.updateProductImages(updates);
     setProducts([...updated]);
-    setNotification(`Linked ${updates.length} exact product images from your Excel sheet to the catalog!`);
-    setTimeout(() => setNotification(null), 5000);
+    if (summary.supabaseUploaded > 0 && summary.supabaseDbUpdated > 0) {
+      setNotification(
+        `Synced ${summary.supabaseUploaded} photos to Supabase Storage (product-images) and updated ${summary.supabaseDbUpdated} rows in public.products!`
+      );
+    } else if (summary.supabaseError) {
+      setNotification(
+        `Linked ${summary.totalLinked} photos in browser preview. Supabase sync note: ${summary.supabaseError}`
+      );
+    } else {
+      setNotification(`Linked ${summary.totalLinked} product images to the catalog.`);
+    }
+    setTimeout(() => setNotification(null), 8000);
   };
 
   const handleDeleteProduct = (id: string) => {

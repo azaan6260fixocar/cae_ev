@@ -18,10 +18,17 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+export interface ImageSyncSummary {
+  totalLinked: number;
+  supabaseUploaded: number;
+  supabaseDbUpdated: number;
+  supabaseError?: string;
+}
+
 interface XlsxImageImportModalProps {
   products: Product[];
   onClose: () => void;
-  onApplyImages: (updates: { productId: string; imageUrl: string }[]) => void;
+  onApplyImages: (updates: { productId: string; imageUrl: string }[], summary: ImageSyncSummary) => void;
 }
 
 export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
@@ -106,6 +113,20 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
     setError(null);
 
     const updates: { productId: string; imageUrl: string }[] = [];
+    let supabaseUploaded = 0;
+    let supabaseDbUpdated = 0;
+    let firstSupabaseError: string | undefined;
+
+    let hasSupabaseSession = false;
+    if (supabase) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      hasSupabaseSession = Boolean(sessionData.session);
+      if (!hasSupabaseSession) {
+        firstSupabaseError = 'Not signed in via Supabase Auth (Demo mode only — saved locally in browser).';
+      }
+    } else {
+      firstSupabaseError = 'Supabase env vars not set (saved locally in browser only).';
+    }
 
     try {
       for (let i = 0; i < toApply.length; i++) {
@@ -113,33 +134,51 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
         const prod = products.find(p => p.id === item.matchedProductId);
         let finalUrl = item.previewDataUrl;
 
-        // If Supabase is configured, upload image to `product-images` bucket & update `products.image_url`
-        if (supabase && prod) {
-          try {
-            const ext = item.mimeType.split('/')[1] || 'png';
-            const storagePath = `${prod.sku.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
-            const { error: uploadErr } = await supabase.storage
+        // If Supabase is configured & user is authenticated, upload to `product-images` bucket & upsert `products.image_url`
+        if (supabase && hasSupabaseSession && prod) {
+          const ext = item.mimeType.split('/')[1] || 'png';
+          const storagePath = `${prod.sku.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
+          const { error: uploadErr } = await supabase.storage
+            .from('product-images')
+            .upload(storagePath, item.blob, {
+              upsert: true,
+              contentType: item.mimeType,
+            });
+
+          if (uploadErr) {
+            if (!firstSupabaseError) firstSupabaseError = `Storage upload failed: ${uploadErr.message}`;
+          } else {
+            const { data: pub } = supabase.storage
               .from('product-images')
-              .upload(storagePath, item.blob, {
-                upsert: true,
-                contentType: item.mimeType,
-              });
-
-            if (!uploadErr) {
-              const { data: pub } = supabase.storage
-                .from('product-images')
-                .getPublicUrl(storagePath);
-              if (pub?.publicUrl) {
-                finalUrl = pub.publicUrl;
-              }
+              .getPublicUrl(storagePath);
+            if (pub?.publicUrl) {
+              finalUrl = pub.publicUrl;
+              supabaseUploaded++;
             }
+          }
 
-            await supabase
-              .from('products')
-              .update({ image_url: finalUrl, updated_at: new Date().toISOString() })
-              .eq('sku', prod.sku);
-          } catch {
-            // Fall back cleanly to compressed data URL locally if storage bucket isn't provisioned yet
+          const { error: dbErr } = await supabase
+            .from('products')
+            .upsert(
+              {
+                serial_no: prod.serial_no,
+                sku: prod.sku,
+                name: prod.name,
+                category: prod.category,
+                base_price: prod.base_price,
+                gst_percent: prod.gst_percent,
+                default_margin_amount: prod.default_margin_amount,
+                is_active: prod.is_active,
+                image_url: finalUrl,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'sku' }
+            );
+
+          if (dbErr) {
+            if (!firstSupabaseError) firstSupabaseError = `Database update failed: ${dbErr.message}`;
+          } else {
+            supabaseDbUpdated++;
           }
         }
 
@@ -150,7 +189,12 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
         setSaveProgress({ done: i + 1, total: toApply.length });
       }
 
-      onApplyImages(updates);
+      onApplyImages(updates, {
+        totalLinked: updates.length,
+        supabaseUploaded,
+        supabaseDbUpdated,
+        supabaseError: firstSupabaseError,
+      });
       onClose();
     } catch (err: any) {
       setError(
