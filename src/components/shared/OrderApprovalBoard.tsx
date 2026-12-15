@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { localDB } from '../../lib/supabase';
 import {
   confirmOrderPaymentInSupabase,
+  quoteOrderTransportInSupabase,
   updateOrderStatusInSupabase,
 } from '../../lib/supabaseSync';
+import { round2 } from '../../lib/pricing';
 import { Order, PaymentLedger, UserProfile } from '../../types';
 import { InvoiceModal } from './InvoiceModal';
 import {
@@ -14,9 +16,9 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
-  Clock,
   BadgeCheck,
   AlertCircle,
+  MapPin,
 } from 'lucide-react';
 
 interface OrderApprovalBoardProps {
@@ -38,6 +40,11 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [paymentModalOrder, setPaymentModalOrder] = useState<Order | null>(null);
+  const [transportModalOrder, setTransportModalOrder] = useState<Order | null>(null);
+
+  // Local transport quote form state
+  const [transportQuoteInput, setTransportQuoteInput] = useState('0');
+  const [transportNoteInput, setTransportNoteInput] = useState('');
 
   // Payment confirmation form state
   const [payAmount, setPayAmount] = useState('');
@@ -100,6 +107,51 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
     } else {
       onNotify(`PO Request ${order.order_number} cancelled.`);
     }
+  };
+
+  const getItemsTotal = (order: Order) => {
+    if (order.items && order.items.length > 0) {
+      return round2(order.items.reduce((sum, it) => sum + Number(it.line_total || 0), 0));
+    }
+    return round2(Math.max(0, order.grand_total - order.total_transport));
+  };
+
+  const openTransportQuoteModal = (order: Order) => {
+    setTransportQuoteInput(String(order.total_transport || 0));
+    setTransportNoteInput(order.transport_notes || '');
+    setTransportModalOrder(order);
+  };
+
+  const handleSaveTransportAndConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transportModalOrder) return;
+
+    const localTransport = round2(Math.max(0, parseFloat(transportQuoteInput) || 0));
+    const itemsTotal = getItemsTotal(transportModalOrder);
+    const updatedGrandTotal = round2(itemsTotal + localTransport);
+    const isApproving = transportModalOrder.status === 'pending';
+    const nextStatus: Order['status'] = isApproving ? 'approved' : transportModalOrder.status;
+
+    const updatedOrder: Order = {
+      ...transportModalOrder,
+      status: nextStatus,
+      approved_by: isApproving ? currentUser.id : transportModalOrder.approved_by,
+      total_transport: localTransport,
+      grand_total: updatedGrandTotal,
+      transport_quote_status: 'quoted',
+      transport_notes: transportNoteInput.trim() || undefined,
+    };
+
+    localDB.saveOrder(updatedOrder);
+    onOrdersChange(localDB.getOrders());
+    await quoteOrderTransportInSupabase(updatedOrder, currentUser.id);
+
+    setTransportModalOrder(null);
+    onNotify(
+      isApproving
+        ? `PO ${updatedOrder.order_number} confirmed with ₹${localTransport.toFixed(2)} local transport quote (Total: ₹${updatedGrandTotal.toFixed(2)}). Payment remains Pending.`
+        : `Local transport quote updated to ₹${localTransport.toFixed(2)} for ${updatedOrder.order_number} (New Total: ₹${updatedGrandTotal.toFixed(2)}).`
+    );
   };
 
   const openPaymentModal = (order: Order) => {
@@ -210,7 +262,7 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
           ))}
         </div>
         <p className="text-[11px] text-slate-500">
-          Flow: <strong>PO Request</strong> → <strong>Approve (Confirmed)</strong> → <strong>Confirm Payment</strong> → <strong>Dispatch</strong>
+          Flow: <strong>PO + Location</strong> → <strong>Quote Local Transport &amp; Confirm</strong> → <strong>Confirm Payment</strong> → <strong>Dispatch</strong>
         </p>
       </div>
 
@@ -255,6 +307,28 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                       <strong className="text-slate-800">{branch ? `${branch.name} (${branch.code})` : order.branch_code}</strong> •{' '}
                       {new Date(order.created_at).toLocaleString()}
                     </p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {order.delivery_location && (
+                        <span className="inline-flex items-center space-x-1 text-[11px] font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1">
+                          <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                          <span>Delivery Location: <strong>{order.delivery_location}</strong></span>
+                        </span>
+                      )}
+                      {order.status === 'pending' && order.transport_quote_status !== 'quoted' ? (
+                        <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                          <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>Local Transport: Quote Pending</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center space-x-1 text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1">
+                          <Truck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span>
+                            Local Transport: <strong>₹{order.total_transport.toFixed(2)}</strong>
+                            {order.transport_notes ? ` (${order.transport_notes})` : ''}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                     {order.notes && (
                       <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 inline-block">
                         Enquiry Note: {order.notes}
@@ -287,11 +361,11 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                       {order.status === 'pending' && (
                         <>
                           <button
-                            onClick={() => handleStatusChange(order, 'approved')}
+                            onClick={() => openTransportQuoteModal(order)}
                             className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Approve &amp; Confirm</span>
+                            <span>Quote Transport &amp; Confirm</span>
                           </button>
                           <button
                             onClick={() => handleStatusChange(order, 'cancelled')}
@@ -301,6 +375,16 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                             <span>Reject</span>
                           </button>
                         </>
+                      )}
+
+                      {order.status === 'approved' && order.payment_status === 'unpaid' && (
+                        <button
+                          onClick={() => openTransportQuoteModal(order)}
+                          className="inline-flex items-center space-x-1 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-xl transition-all"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          <span>Edit Transport</span>
+                        </button>
                       )}
 
                       {order.status !== 'pending' &&
@@ -467,6 +551,110 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-md"
                 >
                   Confirm Payment
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* QUOTE LOCAL TRANSPORT & CONFIRM PO MODAL */}
+      {transportModalOrder && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center space-x-2 text-emerald-600 mb-1">
+              <Truck className="w-5 h-5" />
+              <h3 className="text-lg font-bold text-slate-900">
+                {transportModalOrder.status === 'pending'
+                  ? 'Quote Local Transport & Confirm PO'
+                  : 'Update Local Transport Quote'}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 mb-4">
+              PO <strong className="font-mono text-slate-800">{transportModalOrder.order_number}</strong> • Set local delivery charge based on dealer&apos;s location.
+            </p>
+
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs mb-4 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 flex items-center space-x-1">
+                <MapPin className="w-3.5 h-3.5" />
+                <span>Dealer Delivery Location</span>
+              </p>
+              <p className="font-semibold text-indigo-950">
+                {transportModalOrder.delivery_location || `Branch Hub (${transportModalOrder.branch_code})`}
+              </p>
+              {transportModalOrder.notes && (
+                <p className="text-[11px] text-indigo-700">Note: {transportModalOrder.notes}</p>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveTransportAndConfirm} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">
+                  Local Transport Charge (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  value={transportQuoteInput}
+                  onChange={e => setTransportQuoteInput(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 font-bold text-slate-900"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Enter 0 for self-pickup or free local delivery.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">
+                  Transport Mode / Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Local Tempo to Lahariasarai, Darbhanga Courier, Self Pickup"
+                  value={transportNoteInput}
+                  onChange={e => setTransportNoteInput(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1.5 text-[11px]">
+                <div className="flex justify-between text-slate-600">
+                  <span>Items Total (Selling Price incl. GST):</span>
+                  <span className="font-semibold text-slate-800">
+                    ₹{getItemsTotal(transportModalOrder).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Local Transport Quote:</span>
+                  <span className="font-semibold text-emerald-700">
+                    +₹{Math.max(0, parseFloat(transportQuoteInput) || 0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                  <span className="font-bold text-slate-900">Final Payable Order Total:</span>
+                  <span className="text-base font-black text-indigo-700">
+                    ₹{round2(getItemsTotal(transportModalOrder) + Math.max(0, parseFloat(transportQuoteInput) || 0)).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransportModalOrder(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-md"
+                >
+                  {transportModalOrder.status === 'pending'
+                    ? 'Confirm Order & Quote'
+                    : 'Update Transport Quote'}
                 </button>
               </div>
             </form>

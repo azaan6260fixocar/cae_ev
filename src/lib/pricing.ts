@@ -4,7 +4,8 @@ export interface ProductPricingBreakdown {
   purchasePrice: number;
   gstPercent: number;
   purchaseGstAmount: number;
-  landedCost: number; // Purchase Price + Purchase GST
+  inboundTransportCost: number; // Inbound transport cost added to purchase cost before margin
+  landedCost: number; // Purchase Price + Purchase GST + Inbound Transport
   marginPercent: number;
   marginAmount: number; // Margin ₹ on landed cost
   sellingPrice: number; // Final Selling Price visible to dealers & customers (incl. GST)
@@ -17,26 +18,26 @@ export function round2(value: number): number {
 }
 
 /**
- * Calculates Selling Price from Purchase Price, GST %, and Margin %.
+ * Calculates Selling Price from Purchase Price, GST %, Inbound Transport Cost (₹), and Margin %.
  * Formula:
- *   Landed Cost = Purchase Price * (1 + GST% / 100)
+ *   Purchase GST = Purchase Price * (GST% / 100)
+ *   Landed Cost = Purchase Price + Purchase GST + Inbound Transport Cost
  *   Margin Amount = Landed Cost * (Margin% / 100)
  *   Selling Price = Landed Cost + Margin Amount
- *
- * Mathematically equivalent to (Purchase Price + Margin%) + GST%,
- * so GST invoice taxable value + GST always equals the exact Selling Price.
  */
 export function calculateProductPricing(
   purchasePriceInput: number,
   gstPercentInput: number,
-  marginPercentInput: number
+  marginPercentInput: number,
+  inboundTransportCostInput: number = 0
 ): ProductPricingBreakdown {
   const purchasePrice = Math.max(0, Number(purchasePriceInput) || 0);
   const gstPercent = Math.max(0, Number(gstPercentInput) || 0);
+  const inboundTransportCost = Math.max(0, Number(inboundTransportCostInput) || 0);
   const marginPercent = Math.max(0, Number(marginPercentInput) || 0);
 
   const purchaseGstAmount = round2(purchasePrice * (gstPercent / 100));
-  const landedCost = round2(purchasePrice + purchaseGstAmount);
+  const landedCost = round2(purchasePrice + purchaseGstAmount + inboundTransportCost);
   const marginAmount = round2(landedCost * (marginPercent / 100));
   const sellingPrice = round2(landedCost + marginAmount);
 
@@ -48,6 +49,7 @@ export function calculateProductPricing(
     purchasePrice,
     gstPercent,
     purchaseGstAmount,
+    inboundTransportCost,
     landedCost,
     marginPercent,
     marginAmount,
@@ -59,16 +61,23 @@ export function calculateProductPricing(
 
 /**
  * Derives full pricing breakdown for any Product, supporting both:
- * - New products with explicit `margin_percent`
+ * - Products with explicit `margin_percent` (and optional `inbound_transport_cost`)
  * - Legacy catalog products that only stored `default_margin_amount` (₹)
  */
 export function getProductPricing(product: Product): ProductPricingBreakdown {
   const purchasePrice = Math.max(0, Number(product.base_price) || 0);
   const gstPercent = Math.max(0, Number(product.gst_percent) || 0);
-  const landedCost = round2(purchasePrice * (1 + gstPercent / 100));
+  const inboundTransportCost = Math.max(0, Number(product.inbound_transport_cost) || 0);
+  const purchaseGstAmount = round2(purchasePrice * (gstPercent / 100));
+  const landedCost = round2(purchasePrice + purchaseGstAmount + inboundTransportCost);
 
   if (typeof product.margin_percent === 'number' && !Number.isNaN(product.margin_percent)) {
-    return calculateProductPricing(purchasePrice, gstPercent, product.margin_percent);
+    return calculateProductPricing(
+      purchasePrice,
+      gstPercent,
+      product.margin_percent,
+      inboundTransportCost
+    );
   }
 
   const legacyMarginAmt = Math.max(0, Number(product.default_margin_amount) || 0);
@@ -84,7 +93,8 @@ export function getProductPricing(product: Product): ProductPricingBreakdown {
   return {
     purchasePrice,
     gstPercent,
-    purchaseGstAmount: round2(landedCost - purchasePrice),
+    purchaseGstAmount,
+    inboundTransportCost,
     landedCost,
     marginPercent: derivedMarginPct,
     marginAmount: round2(sellingPrice - landedCost),

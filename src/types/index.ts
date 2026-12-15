@@ -39,6 +39,7 @@ export interface Product {
   image_url?: string;
   base_price: number; // Purchase price (ex-GST)
   gst_percent: number; // 0, 5, 12, 18, 28
+  inbound_transport_cost?: number; // Inbound transportation cost per piece (₹) added to purchase cost before margin
   margin_percent?: number; // Margin % set by admin
   default_margin_amount: number; // Computed margin amount (₹)
   selling_price?: number; // Final selling price (incl. GST) visible to dealers & customers
@@ -101,6 +102,9 @@ export interface Order {
   payment_confirmed_by?: string;
   payment_confirmed_at?: string;
   payment_reference?: string;
+  delivery_location?: string;
+  transport_quote_status?: 'pending' | 'quoted';
+  transport_notes?: string;
   notes?: string;
   created_at: string;
   dealer?: UserProfile;

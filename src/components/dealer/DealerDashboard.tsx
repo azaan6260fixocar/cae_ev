@@ -22,6 +22,8 @@ import {
   AlertTriangle,
   Layers,
   Trash2,
+  MapPin,
+  Truck,
 } from 'lucide-react';
 
 interface DealerDashboardProps {
@@ -40,6 +42,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
   const [selectedModel, setSelectedModel] = useState<string>('ALL');
   const [includeUniversal, setIncludeUniversal] = useState<boolean>(true);
   const [cart, setCart] = useState<{ product: Product; qty: number }[]>([]);
+  const [deliveryLocation, setDeliveryLocation] = useState('');
   const [enquiryNotes, setEnquiryNotes] = useState('');
   const [orders, setOrders] = useState<Order[]>(
     localDB.getOrders().filter(o => o.dealer_id === currentUser.id || o.branch_code === branch.code)
@@ -124,16 +127,17 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
   const cartSellingSubtotal = round2(
     cart.reduce((sum, item) => sum + calculateFinalRate(item.product) * item.qty, 0)
   );
-  const cartTotalTransport = round2(
-    cartSellingSubtotal * (branch.transport_surcharge_pct / 100)
-  );
-  const cartGrandTotal = round2(cartSellingSubtotal + cartTotalTransport);
+  // Local transport is quoted by Admin/Manager after the dealer submits PO & delivery location
+  const cartTotalTransport = 0;
+  const cartGrandTotal = cartSellingSubtotal;
 
   const minOrderAmount = orderSettings.min_order_amount || 0;
   const amountRemainingForMin = Math.max(0, minOrderAmount - cartGrandTotal);
   const meetsMinAmount = cartGrandTotal >= minOrderAmount - 0.01;
   const moqViolations = cart.filter(item => item.qty < getProductMoq(item.product));
-  const canSubmitPO = cart.length > 0 && meetsMinAmount && moqViolations.length === 0;
+  const hasDeliveryLocation = deliveryLocation.trim().length > 0;
+  const canSubmitPO =
+    cart.length > 0 && meetsMinAmount && moqViolations.length === 0 && hasDeliveryLocation;
 
   const handleSubmitPORequest = async () => {
     if (!canSubmitPO) return;
@@ -144,13 +148,15 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
       order_number: `CAE-PO-2026-${Math.floor(1000 + Math.random() * 9000)}`,
       dealer_id: currentUser.id,
       branch_code: branch.code,
-      status: 'pending', // PO Request waiting for Admin / Manager approval
+      status: 'pending', // PO Request waiting for Admin / Manager transport quote & approval
       payment_status: 'unpaid', // Payment Pending until Admin / Manager confirms payment
       subtotal_base: cartSubtotalTaxable,
       total_gst: cartTotalGst,
       total_transport: cartTotalTransport,
       grand_total: cartGrandTotal,
       amount_paid: 0,
+      delivery_location: deliveryLocation.trim(),
+      transport_quote_status: 'pending',
       notes: enquiryNotes.trim() || undefined,
       created_at: new Date().toISOString(),
       items: cart.map((item, idx) => {
@@ -173,12 +179,13 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
 
     setOrders([newOrder, ...orders]);
     setCart([]);
+    setDeliveryLocation('');
     setEnquiryNotes('');
     setSubTab('orders');
     setNotification(
-      `Purchase Order Request ${newOrder.order_number} sent to Admin & Manager for approval!`
+      `Purchase Order Request ${newOrder.order_number} sent! Admin/Manager will quote local transport for "${newOrder.delivery_location}" and confirm your order.`
     );
-    setTimeout(() => setNotification(null), 5000);
+    setTimeout(() => setNotification(null), 6000);
   };
 
   // All unique categories with counts (after EV model & search filter)
@@ -267,8 +274,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
           </div>
           <h1 className="text-2xl font-extrabold text-white">EV Spare Parts Catalog &amp; Purchase Orders</h1>
           <p className="text-xs text-indigo-200 mt-1">
-            Category &amp; EV Model catalog • Selling prices inclusive of GST
-            {branch.transport_surcharge_pct > 0 && ` (+ ${branch.transport_surcharge_pct}% branch transport at checkout)`}
+            Category &amp; EV Model catalog • Selling prices inclusive of GST • Local transport quoted based on your delivery location
             {minOrderAmount > 0 && (
               <> • Min Order Value: <strong className="text-amber-300">₹{minOrderAmount.toLocaleString()}</strong></>
             )}
@@ -689,17 +695,37 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   );
                 })}
 
-                <div className="pt-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Enquiry / Delivery Notes for Admin &amp; Manager (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="e.g. Urgent dispatch needed via Darbhanga transport, confirm stock availability..."
-                    value={enquiryNotes}
-                    onChange={e => setEnquiryNotes(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                <div className="pt-2 space-y-3">
+                  <div>
+                    <label className="flex items-center space-x-1.5 text-xs font-semibold text-slate-800 mb-1">
+                      <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Delivery Location / Address <span className="text-rose-600">*</span></span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Enter town, area, landmark & pincode (e.g. Lahariasarai Main Market, Darbhanga - 846001)"
+                      value={deliveryLocation}
+                      onChange={e => setDeliveryLocation(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Required so Admin/Manager can quote exact local transport charges for your location before confirming the order.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Enquiry / Delivery Notes for Admin &amp; Manager (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="e.g. Urgent dispatch needed, preferred local transport or pickup timing..."
+                      value={enquiryNotes}
+                      onChange={e => setEnquiryNotes(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -718,14 +744,20 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                     <span>Items Total (Selling Price):</span>
                     <span>₹{cartSellingSubtotal.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Transport ({branch.transport_surcharge_pct}%):</span>
-                    <span>₹{cartTotalTransport.toFixed(2)}</span>
+                  <div className="flex justify-between items-center text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    <span className="flex items-center space-x-1 font-medium">
+                      <Truck className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Local Transport:</span>
+                    </span>
+                    <span className="font-bold text-[11px]">Quoted after PO</span>
                   </div>
                   <div className="flex justify-between text-sm font-black text-slate-900 pt-3 border-t border-slate-200">
-                    <span>Estimated PO Total:</span>
+                    <span>Items PO Total:</span>
                     <span className="text-indigo-600">₹{cartGrandTotal.toFixed(2)}</span>
                   </div>
+                  <p className="text-[10px] text-slate-500">
+                    * Final payable total will include the local transport charge quoted by Admin/Manager for your delivery location.
+                  </p>
                 </div>
 
                 {/* Minimum Order Amount Enforcement Banner */}
@@ -746,6 +778,13 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   </div>
                 )}
 
+                {meetsMinAmount && !hasDeliveryLocation && (
+                  <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-[11px] text-indigo-900 flex items-start space-x-1.5 font-medium">
+                    <MapPin className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <span>Enter your Delivery Location on the left so we can quote local transport.</span>
+                  </div>
+                )}
+
                 <button
                   onClick={handleSubmitPORequest}
                   disabled={!canSubmitPO}
@@ -755,7 +794,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <p className="text-[11px] text-slate-500 text-center">
-                  Step 1: PO Request → Step 2: Admin/Manager Approves → Step 3: Payment Confirmed → Step 4: Dispatch
+                  Step 1: PO + Location → Step 2: Transport Quoted &amp; Approved → Step 3: Payment Confirmed → Step 4: Dispatch
                 </p>
               </div>
             </div>
@@ -778,8 +817,9 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
               <thead>
                 <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
                   <th className="p-3.5">PO / Order No.</th>
-                  <th className="p-3.5">Branch</th>
+                  <th className="p-3.5">Delivery Location</th>
                   <th className="p-3.5">Order Stage</th>
+                  <th className="p-3.5">Local Transport</th>
                   <th className="p-3.5">Payment Status</th>
                   <th className="p-3.5 text-right">Total (₹)</th>
                   <th className="p-3.5 text-right">Paid / Due</th>
@@ -791,19 +831,48 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   const stage = renderOrderStageBadge(o.status);
                   const pay = renderPaymentBadge(o.payment_status);
                   const due = Math.max(0, o.grand_total - o.amount_paid);
+                  const isTransportPending =
+                    o.status === 'pending' && o.transport_quote_status !== 'quoted';
                   return (
                     <tr key={o.id} className="hover:bg-slate-50/80">
                       <td className="p-3.5">
                         <p className="font-mono font-bold text-indigo-600">{o.order_number}</p>
                         <p className="text-[10px] text-slate-400">
-                          {new Date(o.created_at).toLocaleDateString()}
+                          {new Date(o.created_at).toLocaleDateString()} • {o.branch_code}
                         </p>
                       </td>
-                      <td className="p-3.5 font-medium text-slate-700">{o.branch_code}</td>
+                      <td className="p-3.5 text-slate-700 max-w-[180px]">
+                        {o.delivery_location ? (
+                          <span className="inline-flex items-start space-x-1 text-[11px]">
+                            <MapPin className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                            <span className="line-clamp-2">{o.delivery_location}</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">{o.branch_code} Hub</span>
+                        )}
+                      </td>
                       <td className="p-3.5">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${stage.cls}`}>
                           {stage.label}
                         </span>
+                      </td>
+                      <td className="p-3.5">
+                        {isTransportPending ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            Quote Pending
+                          </span>
+                        ) : (
+                          <div>
+                            <span className="font-semibold text-slate-800">
+                              ₹{o.total_transport.toFixed(2)}
+                            </span>
+                            {o.transport_notes && (
+                              <span className="block text-[10px] text-slate-500 truncate max-w-[140px]">
+                                {o.transport_notes}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3.5">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${pay.cls}`}>

@@ -126,13 +126,14 @@ export async function upsertProductToSupabase(
     .upsert(
       {
         ...basePayload,
+        inbound_transport_cost: pricing.inboundTransportCost,
         margin_percent: pricing.marginPercent,
         selling_price: pricing.sellingPrice,
       },
       { onConflict: 'sku' }
     );
 
-  if (error && /margin_percent|selling_price|column/i.test(error.message)) {
+  if (error && /inbound_transport_cost|margin_percent|selling_price|column/i.test(error.message)) {
     const { error: fallbackErr } = await supabase
       .from('products')
       .upsert(basePayload, { onConflict: 'sku' });
@@ -291,6 +292,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
       image_url: row.image_url || undefined,
       base_price: Number(row.base_price) || 0,
       gst_percent: Number(row.gst_percent) || 18,
+      inbound_transport_cost: Number(row.inbound_transport_cost) || 0,
       margin_percent:
         row.margin_percent !== null && row.margin_percent !== undefined
           ? Number(row.margin_percent)
@@ -307,6 +309,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
     const pricing = getProductPricing(rawProduct);
     return {
       ...rawProduct,
+      inbound_transport_cost: pricing.inboundTransportCost,
       margin_percent: pricing.marginPercent,
       default_margin_amount: pricing.marginAmount,
       selling_price: pricing.sellingPrice,
@@ -414,23 +417,49 @@ export async function createOrderInSupabase(order: Order): Promise<{ error?: str
   const { data: sessionData } = await supabase.auth.getSession();
   if (!sessionData.session) return {};
 
-  const { data: insertedOrder, error: orderErr } = await supabase
+  const baseOrderPayload = {
+    order_number: order.order_number,
+    dealer_id: sessionData.session.user.id,
+    branch_code: order.branch_code,
+    status: order.status,
+    payment_status: order.payment_status,
+    subtotal_base: order.subtotal_base,
+    total_gst: order.total_gst,
+    total_transport: order.total_transport,
+    grand_total: order.grand_total,
+    amount_paid: order.amount_paid,
+    notes: order.notes || null,
+  };
+
+  let insertedOrder: { id: string } | null = null;
+  let orderErr: { message: string } | null = null;
+
+  const firstAttempt = await supabase
     .from('orders')
     .insert({
-      order_number: order.order_number,
-      dealer_id: sessionData.session.user.id,
-      branch_code: order.branch_code,
-      status: order.status,
-      payment_status: order.payment_status,
-      subtotal_base: order.subtotal_base,
-      total_gst: order.total_gst,
-      total_transport: order.total_transport,
-      grand_total: order.grand_total,
-      amount_paid: order.amount_paid,
-      notes: order.notes || null,
+      ...baseOrderPayload,
+      delivery_location: order.delivery_location || null,
+      transport_quote_status: order.transport_quote_status || 'pending',
+      transport_notes: order.transport_notes || null,
     })
     .select('id')
     .single();
+
+  if (
+    firstAttempt.error &&
+    /delivery_location|transport_quote_status|transport_notes|column/i.test(firstAttempt.error.message)
+  ) {
+    const fallbackAttempt = await supabase
+      .from('orders')
+      .insert(baseOrderPayload)
+      .select('id')
+      .single();
+    insertedOrder = fallbackAttempt.data;
+    orderErr = fallbackAttempt.error;
+  } else {
+    insertedOrder = firstAttempt.data;
+    orderErr = firstAttempt.error;
+  }
 
   if (orderErr || !insertedOrder) {
     return { error: orderErr?.message || 'Failed to save order in Supabase' };
@@ -455,7 +484,7 @@ export async function createOrderInSupabase(order: Order): Promise<{ error?: str
         const localProd = localProducts.find(p => p.id === it.product_id);
         const resolvedId = localProd ? skuToUuid.get(localProd.sku.toLowerCase()) || it.product_id : it.product_id;
         return {
-          order_id: insertedOrder.id,
+          order_id: insertedOrder!.id,
           product_id: resolvedId,
           qty: it.qty,
           unit_base_price: it.unit_base_price,
@@ -472,6 +501,46 @@ export async function createOrderInSupabase(order: Order): Promise<{ error?: str
   }
 
   return {};
+}
+
+export async function quoteOrderTransportInSupabase(
+  order: Order,
+  approvedById?: string
+): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const approverUuid =
+    approvedById && /^[0-9a-f-]{36}$/i.test(approvedById)
+      ? approvedById
+      : sessionData.session.user.id;
+
+  const basePayload: Record<string, any> = {
+    status: order.status,
+    total_transport: order.total_transport,
+    grand_total: order.grand_total,
+    approved_by: approverUuid,
+  };
+
+  const { error } = await supabase
+    .from('orders')
+    .update({
+      ...basePayload,
+      transport_quote_status: order.transport_quote_status || 'quoted',
+      transport_notes: order.transport_notes || null,
+    })
+    .eq('order_number', order.order_number);
+
+  if (error && /transport_quote_status|transport_notes|column/i.test(error.message)) {
+    const { error: fallbackErr } = await supabase
+      .from('orders')
+      .update(basePayload)
+      .eq('order_number', order.order_number);
+    return fallbackErr ? { error: fallbackErr.message } : {};
+  }
+
+  return error ? { error: error.message } : {};
 }
 
 export async function updateOrderStatusInSupabase(

@@ -65,9 +65,14 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
 
           <div className="grid grid-cols-2 gap-4 p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs">
             <div>
-              <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1">Destination Branch / Hub</p>
+              <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1">Destination Branch &amp; Delivery Location</p>
               <p className="font-semibold text-slate-900">{branch.name} ({branch.code})</p>
-              <p className="text-slate-500">Transport Surcharge: {branch.transport_surcharge_pct}%</p>
+              {order.delivery_location && (
+                <p className="text-slate-600 mt-0.5">Location: {order.delivery_location}</p>
+              )}
+              {order.transport_notes && (
+                <p className="text-slate-500">Transport: {order.transport_notes}</p>
+              )}
             </div>
             <div>
               <p className="font-bold text-slate-700 uppercase text-[10px] tracking-wider mb-1">Order Status</p>
@@ -113,8 +118,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 <span>₹{order.total_gst.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Transport Surcharge ({branch.transport_surcharge_pct}%):</span>
-                <span>₹{order.total_transport.toFixed(2)}</span>
+                <span>Local Transport:</span>
+                <span>
+                  {order.status === 'pending' && order.transport_quote_status !== 'quoted'
+                    ? 'Pending Quote'
+                    : `₹${order.total_transport.toFixed(2)}`}
+                </span>
               </div>
               <div className="flex justify-between text-base font-black text-slate-900 pt-2 border-t border-slate-200">
                 <span>Grand Total:</span>
