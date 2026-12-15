@@ -94,6 +94,58 @@ class LocalStorageDB {
     this.setStorage('products', products);
   }
 
+  mergeCatalogProducts(incoming: Product[]): Product[] {
+    const existing = this.getProducts();
+    const bySku = new Map<string, Product>();
+    for (const p of existing) {
+      bySku.set(p.sku.toLowerCase(), p);
+    }
+
+    const merged: Product[] = [];
+    const seenSkus = new Set<string>();
+
+    for (const inc of incoming) {
+      const key = inc.sku.toLowerCase();
+      seenSkus.add(key);
+      const prev = bySku.get(key);
+      if (prev) {
+        // Keep user's edited prices and uploaded image if already set
+        merged.push({
+          ...inc,
+          id: prev.id,
+          base_price: prev.base_price,
+          gst_percent: prev.gst_percent,
+          default_margin_amount: prev.default_margin_amount,
+          image_url: prev.image_url || inc.image_url,
+          updated_at: prev.updated_at,
+        });
+      } else {
+        merged.push(inc);
+      }
+    }
+
+    for (const prev of existing) {
+      if (!seenSkus.has(prev.sku.toLowerCase())) {
+        merged.push(prev);
+      }
+    }
+
+    this.setStorage('products', merged);
+    return merged;
+  }
+
+  updateProductImages(updates: { productId: string; imageUrl: string }[]): Product[] {
+    const products = this.getProducts();
+    const map = new Map(updates.map(u => [u.productId, u.imageUrl]));
+    const updated = products.map(p =>
+      map.has(p.id)
+        ? { ...p, image_url: map.get(p.id)!, updated_at: new Date().toISOString() }
+        : p
+    );
+    this.setStorage('products', updated);
+    return updated;
+  }
+
   getPriceHistory(): ProductPriceHistory[] {
     return this.getStorage<ProductPriceHistory[]>('price_history', []);
   }

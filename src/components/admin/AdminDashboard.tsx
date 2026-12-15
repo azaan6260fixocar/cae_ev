@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
-import { localDB } from '../../lib/supabase';
+import React, { useEffect, useState } from 'react';
+import { localDB, supabase } from '../../lib/supabase';
+import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
+import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
+import { XlsxImageImportModal } from './XlsxImageImportModal';
 import { Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, DollarSign, Package, CheckCircle, AlertCircle } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentUser: UserProfile;
@@ -15,7 +18,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
+  const [showXlsxImportModal, setShowXlsxImportModal] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+
+  // Hydrate all 206 products from the attached CSV catalog once so every sheet row matches
+  useEffect(() => {
+    if (localDB.getProducts().length < 30) {
+      fetchFullCsvCatalog()
+        .then(csvProducts => {
+          if (csvProducts.length > 0) {
+            const merged = localDB.mergeCatalogProducts(csvProducts);
+            setProducts([...merged]);
+          }
+        })
+        .catch(() => {
+          // Keep default seed catalog if fetch fails
+        });
+    }
+  }, []);
 
   // New product form state
   const [newSku, setNewSku] = useState('');
@@ -24,6 +44,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [newBasePrice, setNewBasePrice] = useState('500');
   const [newGst, setNewGst] = useState('18');
   const [newMargin, setNewMargin] = useState('50');
+  const [newImageUrl, setNewImageUrl] = useState('');
 
   // New user form state
   const [userEmail, setUserEmail] = useState('');
@@ -38,12 +59,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     p.category.toLowerCase().includes(search.toLowerCase())
   );
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSingleImageUpload = async (file: File, sku: string, onUrl: (url: string) => void) => {
+    const dataUrl = await compressImageBlobToDataUrl(file, 320, 0.8);
+    let finalUrl = dataUrl;
+    if (supabase && sku) {
+      try {
+        const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+        const path = `${sku.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
+        const { error: uploadErr } = await supabase.storage
+          .from('product-images')
+          .upload(path, file, { upsert: true, contentType: file.type });
+        if (!uploadErr) {
+          const { data: pub } = supabase.storage.from('product-images').getPublicUrl(path);
+          if (pub?.publicUrl) finalUrl = pub.publicUrl;
+        }
+      } catch {
+        // Fallback to compressed data URL
+      }
+    }
+    onUrl(finalUrl);
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingProduct) {
       localDB.saveProduct(editingProduct);
+      if (supabase) {
+        try {
+          await supabase
+            .from('products')
+            .update({
+              name: editingProduct.name,
+              base_price: editingProduct.base_price,
+              gst_percent: editingProduct.gst_percent,
+              default_margin_amount: editingProduct.default_margin_amount,
+              image_url: editingProduct.image_url || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('sku', editingProduct.sku);
+        } catch {
+          // Local copy already saved
+        }
+      }
       setEditingProduct(null);
-      setNotification('Product & pricing updated successfully.');
+      setNotification('Product, pricing & image updated successfully.');
     } else {
       const prod: Product = {
         id: 'p_' + Date.now(),
@@ -51,6 +110,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         sku: newSku,
         name: newName,
         category: newCategory,
+        image_url: newImageUrl || undefined,
         base_price: parseFloat(newBasePrice) || 0,
         gst_percent: parseFloat(newGst) || 18,
         default_margin_amount: parseFloat(newMargin) || 0,
@@ -60,10 +120,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
+      setNewImageUrl('');
       setNotification('New product added to catalog.');
     }
     setProducts([...localDB.getProducts()]);
     setTimeout(() => setNotification(null), 3500);
+  };
+
+  const handleApplySheetImages = (updates: { productId: string; imageUrl: string }[]) => {
+    const updated = localDB.updateProductImages(updates);
+    setProducts([...updated]);
+    setNotification(`Linked ${updates.length} exact product images from your Excel sheet to the catalog!`);
+    setTimeout(() => setNotification(null), 5000);
   };
 
   const handleDeleteProduct = (id: string) => {
@@ -182,13 +250,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
-            <button
-              onClick={() => setShowAddProductModal(true)}
-              className="w-full sm:w-auto flex items-center justify-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add New Product</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <button
+                onClick={() => setShowXlsxImportModal(true)}
+                className="flex-1 sm:flex-initial flex items-center justify-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Import Sheet Images (.xlsx)</span>
+              </button>
+              <button
+                onClick={() => setShowAddProductModal(true)}
+                className="flex-1 sm:flex-initial flex items-center justify-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add New Product</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -387,6 +464,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 />
               </div>
 
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Product Photo</label>
+                <div className="flex items-center space-x-3">
+                  <img
+                    src={editingProduct.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
+                    alt={editingProduct.name}
+                    className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-semibold rounded-lg cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            handleSingleImageUpload(f, editingProduct.sku, url =>
+                              setEditingProduct(prev => (prev ? { ...prev, image_url: url } : null))
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="Or paste image URL..."
+                      value={editingProduct.image_url || ''}
+                      onChange={e => setEditingProduct({ ...editingProduct, image_url: e.target.value })}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-[11px] focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex justify-end space-x-2 pt-2">
                 <button
                   type="button"
@@ -577,6 +691,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 </div>
               </div>
 
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Product Photo (Optional)</label>
+                <div className="flex items-center space-x-2">
+                  <label className="inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-semibold rounded-xl cursor-pointer shrink-0">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e => {
+                        const f = e.target.files?.[0];
+                        if (f) handleSingleImageUpload(f, newSku || 'new_part', setNewImageUrl);
+                      }}
+                    />
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="Or paste image URL..."
+                    value={newImageUrl}
+                    onChange={e => setNewImageUrl(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
               <div className="flex justify-end space-x-2 pt-2">
                 <button
                   type="button"
@@ -595,6 +735,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
             </form>
           </div>
         </div>
+      )}
+
+      {/* XLSX EMBEDDED IMAGE EXTRACTOR MODAL */}
+      {showXlsxImportModal && (
+        <XlsxImageImportModal
+          products={products}
+          onClose={() => setShowXlsxImportModal(false)}
+          onApplyImages={handleApplySheetImages}
+        />
       )}
 
     </div>
