@@ -1,4 +1,5 @@
 import { Product } from '../types';
+import { inferCompatibleModels } from '../data/seedData';
 
 /**
  * RFC-4180 compliant CSV parser that properly handles quoted multiline fields.
@@ -83,6 +84,7 @@ export async function fetchFullCsvCatalog(): Promise<Product[]> {
       sku: sku.trim(),
       name: cleanName,
       category: cleanCategory,
+      compatible_models: inferCompatibleModels(cleanName),
       image_url: CATEGORY_FALLBACK_IMAGES[cleanCategory] || CATEGORY_FALLBACK_IMAGES['General EV Parts'],
       base_price: parseFloat(base_price) || 0,
       gst_percent: parseFloat(gst_percent) || 18,

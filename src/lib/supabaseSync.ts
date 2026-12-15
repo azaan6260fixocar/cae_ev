@@ -1,5 +1,6 @@
 import { supabase, localDB } from './supabase';
-import { Product } from '../types';
+import { inferCompatibleModels } from '../data/seedData';
+import { EvModel, Product } from '../types';
 
 export interface SupabaseAuthStatus {
   configured: boolean;
@@ -133,6 +134,10 @@ export async function uploadSingleProductToSupabase(
         sku: product.sku,
         name: product.name,
         category: product.category,
+        compatible_models:
+          product.compatible_models && product.compatible_models.length > 0
+            ? product.compatible_models
+            : inferCompatibleModels(product.name),
         base_price: product.base_price,
         gst_percent: product.gst_percent,
         default_margin_amount: product.default_margin_amount,
@@ -248,6 +253,10 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
     sku: row.sku,
     name: row.name,
     category: row.category || 'General EV Parts',
+    compatible_models:
+      Array.isArray(row.compatible_models) && row.compatible_models.length > 0
+        ? row.compatible_models
+        : inferCompatibleModels(row.name),
     image_url: row.image_url || undefined,
     base_price: Number(row.base_price) || 0,
     gst_percent: Number(row.gst_percent) || 18,
@@ -281,4 +290,36 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
 
   localStorage.setItem('cae_products', JSON.stringify(merged));
   return merged;
+}
+
+export async function pullEvModelsFromSupabase(): Promise<EvModel[] | null> {
+  if (!supabase) return null;
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return null;
+
+  const { data, error } = await supabase
+    .from('ev_models')
+    .select('code, name, is_active')
+    .eq('is_active', true)
+    .order('name', { ascending: true });
+
+  if (error || !data || data.length === 0) return null;
+
+  localStorage.setItem('cae_ev_models', JSON.stringify(data));
+  return data as EvModel[];
+}
+
+export async function saveEvModelToSupabase(model: EvModel): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const { error } = await supabase
+    .from('ev_models')
+    .upsert(
+      { code: model.code, name: model.name, is_active: model.is_active },
+      { onConflict: 'code' }
+    );
+
+  return error ? { error: error.message } : {};
 }

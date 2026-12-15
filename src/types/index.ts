@@ -18,12 +18,19 @@ export interface Branch {
   dealer_markup_pct: number;
 }
 
+export interface EvModel {
+  code: string; // e.g. 'SL', 'DL', 'Activa', 'VSP', 'Loader', 'E-Rickshaw', 'Hexa', 'Oki', 'Universal'
+  name: string;
+  is_active: boolean;
+}
+
 export interface Product {
   id: string;
   serial_no: string;
   sku: string;
   name: string;
   category: string;
+  compatible_models?: string[];
   image_url?: string;
   base_price: number;
   gst_percent: number; // 0, 5, 12, 18, 28

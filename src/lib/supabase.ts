@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
-import { INITIAL_BRANCHES, INITIAL_PRODUCTS, INITIAL_USERS } from '../data/seedData';
-import { Branch, Order, OrderItem, PaymentLedger, Product, ProductPriceHistory, UserProfile } from '../types';
+import { INITIAL_BRANCHES, INITIAL_EV_MODELS, INITIAL_PRODUCTS, INITIAL_USERS, inferCompatibleModels } from '../data/seedData';
+import { Branch, EvModel, Order, OrderItem, PaymentLedger, Product, ProductPriceHistory, UserProfile } from '../types';
 
 const env = import.meta.env as Record<string, string | undefined>;
 const supabaseUrl = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -59,8 +59,37 @@ class LocalStorageDB {
     return this.getStorage<Branch[]>('branches', INITIAL_BRANCHES);
   }
 
+  getEvModels(): EvModel[] {
+    return this.getStorage<EvModel[]>('ev_models', INITIAL_EV_MODELS);
+  }
+
+  saveEvModel(model: EvModel): EvModel[] {
+    const models = this.getEvModels();
+    const idx = models.findIndex(m => m.code.toLowerCase() === model.code.toLowerCase());
+    if (idx >= 0) {
+      models[idx] = model;
+    } else {
+      models.push(model);
+    }
+    this.setStorage('ev_models', models);
+    return models;
+  }
+
+  deleteEvModel(code: string): EvModel[] {
+    const models = this.getEvModels().filter(m => m.code !== code);
+    this.setStorage('ev_models', models);
+    return models;
+  }
+
   getProducts(): Product[] {
-    return this.getStorage<Product[]>('products', INITIAL_PRODUCTS);
+    const list = this.getStorage<Product[]>('products', INITIAL_PRODUCTS);
+    return list.map(p => ({
+      ...p,
+      compatible_models:
+        p.compatible_models && p.compatible_models.length > 0
+          ? p.compatible_models
+          : inferCompatibleModels(p.name),
+    }));
   }
 
   saveProduct(product: Product): void {
@@ -117,6 +146,10 @@ class LocalStorageDB {
           base_price: prev.base_price,
           gst_percent: prev.gst_percent,
           default_margin_amount: prev.default_margin_amount,
+          compatible_models:
+            prev.compatible_models && prev.compatible_models.length > 0
+              ? prev.compatible_models
+              : inc.compatible_models,
           image_url: prev.image_url || inc.image_url,
           updated_at: prev.updated_at,
         });

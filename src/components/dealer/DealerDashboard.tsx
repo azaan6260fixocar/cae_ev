@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { localDB } from '../../lib/supabase';
-import { Order, OrderItem, Product, UserProfile } from '../../types';
+import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
+import { pullEvModelsFromSupabase, pullProductsFromSupabase } from '../../lib/supabaseSync';
+import { EvModel, Order, Product, UserProfile } from '../../types';
 import { InvoiceModal } from '../shared/InvoiceModal';
-import { Zap, ShoppingCart, Search, Package, Plus, Minus, ArrowRight, CheckCircle2, DollarSign } from 'lucide-react';
+import { Zap, ShoppingCart, Search, Plus, Minus, ArrowRight, CheckCircle2, DollarSign } from 'lucide-react';
 
 interface DealerDashboardProps {
   currentUser: UserProfile;
@@ -10,14 +12,37 @@ interface DealerDashboardProps {
 
 export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser }) => {
   const [subTab, setSubTab] = useState<'catalog' | 'cart' | 'orders' | 'dues'>('catalog');
-  const [products] = useState<Product[]>(localDB.getProducts());
+  const [products, setProducts] = useState<Product[]>(localDB.getProducts());
+  const [evModels, setEvModels] = useState<EvModel[]>(localDB.getEvModels());
   const [branches] = useState(localDB.getBranches());
   const branch = branches.find(b => b.code === currentUser.branch_code) || branches[0]; // default Kamour F1
   const [search, setSearch] = useState('');
+  const [selectedModel, setSelectedModel] = useState<string>('ALL');
+  const [includeUniversal, setIncludeUniversal] = useState<boolean>(true);
   const [cart, setCart] = useState<{ product: Product; qty: number }[]>([]);
   const [orders, setOrders] = useState<Order[]>(localDB.getOrders().filter(o => o.dealer_id === currentUser.id || o.branch_code === branch.code));
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncData = async () => {
+      if (localDB.getProducts().length < 30) {
+        try {
+          const csv = await fetchFullCsvCatalog();
+          if (csv.length > 0) setProducts([...localDB.mergeCatalogProducts(csv)]);
+        } catch {
+          // keep default
+        }
+      }
+      const [remoteProducts, remoteModels] = await Promise.all([
+        pullProductsFromSupabase(),
+        pullEvModelsFromSupabase(),
+      ]);
+      if (remoteProducts) setProducts([...remoteProducts]);
+      if (remoteModels) setEvModels([...remoteModels]);
+    };
+    syncData();
+  }, []);
 
   // Dynamic pricing calculation
   const calculateFinalRate = (p: Product) => {
@@ -89,11 +114,19 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.sku.toLowerCase().includes(search.toLowerCase()) ||
-    p.category.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredProducts = products.filter(p => {
+    const models = p.compatible_models && p.compatible_models.length > 0 ? p.compatible_models : ['Universal'];
+    const matchesSearch =
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      p.sku.toLowerCase().includes(search.toLowerCase()) ||
+      p.category.toLowerCase().includes(search.toLowerCase()) ||
+      models.some(m => m.toLowerCase().includes(search.toLowerCase()));
+
+    if (!matchesSearch) return false;
+    if (selectedModel === 'ALL') return true;
+    if (selectedModel === 'Universal') return models.includes('Universal');
+    return models.includes(selectedModel) || (includeUniversal && models.includes('Universal'));
+  });
 
   return (
     <div className="space-y-6">
@@ -147,23 +180,69 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
       {/* CATALOG SUBTAB */}
       {subTab === 'catalog' && (
         <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex items-center justify-between">
-            <div className="relative w-full sm:w-96">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
-                type="text"
-                placeholder="Search chargers, throttles, shockers, controllers..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+          <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative w-full sm:w-96">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  placeholder="Search part name, SKU, or EV model (SL, DL, Activa)..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="flex items-center justify-between sm:justify-end gap-4">
+                {selectedModel !== 'ALL' && selectedModel !== 'Universal' && (
+                  <label className="inline-flex items-center space-x-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={includeUniversal}
+                      onChange={e => setIncludeUniversal(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Include Universal parts</span>
+                  </label>
+                )}
+                <p className="text-xs text-slate-500">
+                  Showing <strong className="text-slate-800">{filteredProducts.length}</strong> parts for <strong className="text-slate-800">{branch.name}</strong>
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 hidden sm:block">Showing dynamic selling rates for <strong className="text-slate-800">{branch.name}</strong></p>
+
+            {/* EV Model Filter Strip */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">EV Model:</span>
+              <button
+                onClick={() => setSelectedModel('ALL')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  selectedModel === 'ALL'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                All Models
+              </button>
+              {evModels.map(m => (
+                <button
+                  key={m.code}
+                  onClick={() => setSelectedModel(m.code)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    selectedModel === m.code
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredProducts.map(p => {
               const finalRate = calculateFinalRate(p);
+              const partModels = p.compatible_models && p.compatible_models.length > 0 ? p.compatible_models : ['Universal'];
               return (
                 <div key={p.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition-all group">
                   <div>
@@ -177,10 +256,24 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                         {p.sku}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center justify-between mb-1.5">
                       <span className="text-[11px] text-indigo-600 font-semibold">{p.category}</span>
                     </div>
                     <h3 className="font-bold text-slate-900 text-sm leading-snug group-hover:text-indigo-600 transition-colors mb-2 line-clamp-2">{p.name}</h3>
+                    <div className="flex flex-wrap gap-1">
+                      {partModels.map(code => (
+                        <span
+                          key={code}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            code === 'Universal'
+                              ? 'bg-slate-100 text-slate-600'
+                              : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                          }`}
+                        >
+                          Fits: {code}
+                        </span>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="mt-4 pt-4 border-t border-slate-100">

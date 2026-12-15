@@ -4,13 +4,15 @@ import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
 import {
   getSupabaseAdminStatus,
+  pullEvModelsFromSupabase,
   pullProductsFromSupabase,
+  saveEvModelToSupabase,
   SupabaseAuthStatus,
   syncLocalImagesToSupabase,
 } from '../../lib/supabaseSync';
 import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
-import { Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2 } from 'lucide-react';
+import { EvModel, Product, UserProfile } from '../../types';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentUser: UserProfile;
@@ -19,12 +21,17 @@ interface AdminDashboardProps {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) => {
   const [subTab, setSubTab] = useState<'catalog' | 'employees' | 'audit'>('catalog');
   const [products, setProducts] = useState<Product[]>(localDB.getProducts());
+  const [evModels, setEvModels] = useState<EvModel[]>(localDB.getEvModels());
   const [users, setUsers] = useState<UserProfile[]>(localDB.getUsers());
   const [search, setSearch] = useState('');
+  const [modelFilter, setModelFilter] = useState<string>('ALL');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [showXlsxImportModal, setShowXlsxImportModal] = useState(false);
+  const [showModelsModal, setShowModelsModal] = useState(false);
+  const [newModelCode, setNewModelCode] = useState('');
+  const [newModelName, setNewModelName] = useState('');
   const [notification, setNotification] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseAuthStatus | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
@@ -52,9 +59,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         }
       }
 
-      const remoteMerged = await pullProductsFromSupabase();
+      const [remoteMerged, remoteModels] = await Promise.all([
+        pullProductsFromSupabase(),
+        pullEvModelsFromSupabase(),
+      ]);
       if (remoteMerged) {
         setProducts([...remoteMerged]);
+      }
+      if (remoteModels) {
+        setEvModels([...remoteModels]);
       }
     };
 
@@ -69,6 +82,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [newGst, setNewGst] = useState('18');
   const [newMargin, setNewMargin] = useState('50');
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [newCompatibleModels, setNewCompatibleModels] = useState<string[]>(['Universal']);
+
+  const toggleModelSelection = (current: string[], code: string): string[] => {
+    const exists = current.includes(code);
+    if (exists) {
+      const next = current.filter(m => m !== code);
+      return next.length > 0 ? next : ['Universal'];
+    }
+    // If selecting a specific model while only Universal was selected, keep specific model(s) cleanly
+    if (code !== 'Universal' && current.length === 1 && current[0] === 'Universal') {
+      return [code];
+    }
+    return [...current, code];
+  };
+
+  const handleAddEvModel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = newModelCode.trim();
+    const cleanName = newModelName.trim() || `${cleanCode} Model`;
+    if (!cleanCode) return;
+
+    const model: EvModel = { code: cleanCode, name: cleanName, is_active: true };
+    const updated = localDB.saveEvModel(model);
+    setEvModels([...updated]);
+    await saveEvModelToSupabase(model);
+    setNewModelCode('');
+    setNewModelName('');
+    setNotification({ type: 'success', text: `EV Model "${cleanName}" added.` });
+    setTimeout(() => setNotification(null), 3500);
+  };
 
   // New user form state
   const [userEmail, setUserEmail] = useState('');
@@ -77,11 +120,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [userRole, setUserRole] = useState<'admin' | 'manager' | 'dealer' | 'accountant' | 'packager'>('dealer');
   const [userBranch, setUserBranch] = useState('F1');
 
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.sku.toLowerCase().includes(search.toLowerCase()) ||
-    p.category.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredProducts = products.filter(p => {
+    const matchesSearch =
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      p.sku.toLowerCase().includes(search.toLowerCase()) ||
+      p.category.toLowerCase().includes(search.toLowerCase()) ||
+      (p.compatible_models || []).some(m => m.toLowerCase().includes(search.toLowerCase()));
+    const matchesModel =
+      modelFilter === 'ALL' || (p.compatible_models || ['Universal']).includes(modelFilter);
+    return matchesSearch && matchesModel;
+  });
 
   const handleSingleImageUpload = async (file: File, sku: string, onUrl: (url: string) => void) => {
     const dataUrl = await compressImageBlobToDataUrl(file, 320, 0.8);
@@ -112,21 +160,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         try {
           await supabase
             .from('products')
-            .update({
-              name: editingProduct.name,
-              base_price: editingProduct.base_price,
-              gst_percent: editingProduct.gst_percent,
-              default_margin_amount: editingProduct.default_margin_amount,
-              image_url: editingProduct.image_url || null,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('sku', editingProduct.sku);
+            .upsert(
+              {
+                serial_no: editingProduct.serial_no,
+                sku: editingProduct.sku,
+                name: editingProduct.name,
+                category: editingProduct.category,
+                compatible_models: editingProduct.compatible_models || ['Universal'],
+                base_price: editingProduct.base_price,
+                gst_percent: editingProduct.gst_percent,
+                default_margin_amount: editingProduct.default_margin_amount,
+                image_url: editingProduct.image_url || null,
+                is_active: editingProduct.is_active,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'sku' }
+            );
         } catch {
           // Local copy already saved
         }
       }
       setEditingProduct(null);
-      setNotification({ type: 'success', text: 'Product, pricing & image updated successfully.' });
+      setNotification({ type: 'success', text: 'Product, pricing, EV models & image updated successfully.' });
     } else {
       const prod: Product = {
         id: 'p_' + Date.now(),
@@ -134,6 +189,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         sku: newSku,
         name: newName,
         category: newCategory,
+        compatible_models: newCompatibleModels.length > 0 ? newCompatibleModels : ['Universal'],
         image_url: newImageUrl || undefined,
         base_price: parseFloat(newBasePrice) || 0,
         gst_percent: parseFloat(newGst) || 18,
@@ -141,10 +197,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         is_active: true
       };
       localDB.saveProduct(prod);
+      if (supabase) {
+        try {
+          await supabase.from('products').upsert(
+            {
+              serial_no: prod.serial_no,
+              sku: prod.sku,
+              name: prod.name,
+              category: prod.category,
+              compatible_models: prod.compatible_models,
+              image_url: prod.image_url || null,
+              base_price: prod.base_price,
+              gst_percent: prod.gst_percent,
+              default_margin_amount: prod.default_margin_amount,
+              is_active: prod.is_active,
+            },
+            { onConflict: 'sku' }
+          );
+        } catch {
+          // Local copy saved
+        }
+      }
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
       setNewImageUrl('');
+      setNewCompatibleModels(['Universal']);
       setNotification({ type: 'success', text: 'New product added to catalog.' });
     }
     setProducts([...localDB.getProducts()]);
@@ -359,18 +437,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </button>
             </div>
           )}
-          <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
-                type="text"
-                placeholder="Search SKU, name, category..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
+          <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  placeholder="Search SKU, name, category, EV model..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <select
+                value={modelFilter}
+                onChange={e => setModelFilter(e.target.value)}
+                className="w-full sm:w-44 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="ALL">All EV Models ({products.length})</option>
+                {evModels.map(m => (
+                  <option key={m.code} value={m.code}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <button
+                onClick={() => setShowModelsModal(true)}
+                className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-all"
+              >
+                <Tags className="w-4 h-4" />
+                <span>EV Models ({evModels.length})</span>
+              </button>
               <button
                 onClick={() => setShowXlsxImportModal(true)}
                 className="flex-1 sm:flex-initial flex items-center justify-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all"
@@ -395,6 +494,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <th className="p-3.5">Image</th>
                   <th className="p-3.5">SKU / Serial</th>
                   <th className="p-3.5">Part Name</th>
+                  <th className="p-3.5">EV Models</th>
                   <th className="p-3.5">Category</th>
                   <th className="p-3.5 text-right">Base Price (₹)</th>
                   <th className="p-3.5 text-right">GST %</th>
@@ -414,6 +514,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     </td>
                     <td className="p-3.5 font-mono font-bold text-indigo-600">{p.sku}</td>
                     <td className="p-3.5 font-medium text-slate-900 max-w-xs truncate">{p.name}</td>
+                    <td className="p-3.5">
+                      <div className="flex flex-wrap gap-1 max-w-[180px]">
+                        {(p.compatible_models || ['Universal']).map(modelCode => (
+                          <span
+                            key={modelCode}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                              modelCode === 'Universal'
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            }`}
+                          >
+                            {modelCode}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
                     <td className="p-3.5 text-slate-500"><span className="px-2 py-1 bg-slate-100 rounded-md text-[11px]">{p.category}</span></td>
                     <td className="p-3.5 text-right font-semibold text-slate-900">₹{p.base_price.toFixed(2)}</td>
                     <td className="p-3.5 text-right text-slate-600">{p.gst_percent}%</td>
@@ -582,6 +698,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   onChange={e => setEditingProduct({ ...editingProduct, default_margin_amount: parseFloat(e.target.value) || 0 })}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                 />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1.5">
+                  Compatible EV Models (select one or multiple)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {evModels.map(m => {
+                    const selected = (editingProduct.compatible_models || ['Universal']).includes(m.code);
+                    return (
+                      <button
+                        type="button"
+                        key={m.code}
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            compatible_models: toggleModelSelection(
+                              editingProduct.compatible_models || ['Universal'],
+                              m.code
+                            ),
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
+                          selected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
@@ -812,6 +961,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </div>
 
               <div>
+                <label className="block font-medium text-slate-700 mb-1.5">
+                  Compatible EV Models (select one or multiple)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {evModels.map(m => {
+                    const selected = newCompatibleModels.includes(m.code);
+                    return (
+                      <button
+                        type="button"
+                        key={m.code}
+                        onClick={() => setNewCompatibleModels(prev => toggleModelSelection(prev, m.code))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${
+                          selected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label className="block font-medium text-slate-700 mb-1">Product Photo (Optional)</label>
                 <div className="flex items-center space-x-2">
                   <label className="inline-flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-semibold rounded-xl cursor-pointer shrink-0">
@@ -853,6 +1027,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MANAGE EV MODELS MODAL */}
+      {showModelsModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Manage EV Models</h3>
+                <p className="text-xs text-slate-500">Add new EV models so parts can be tagged &amp; filtered by dealers.</p>
+              </div>
+              <button
+                onClick={() => setShowModelsModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddEvModel} className="grid grid-cols-12 gap-2 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Code (e.g. SL)"
+                value={newModelCode}
+                onChange={e => setNewModelCode(e.target.value)}
+                className="col-span-4 px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                placeholder="Display Name (e.g. SL Model)"
+                value={newModelName}
+                onChange={e => setNewModelName(e.target.value)}
+                className="col-span-5 px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="submit"
+                className="col-span-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl"
+              >
+                Add
+              </button>
+            </form>
+
+            <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl">
+              {evModels.map(m => (
+                <div key={m.code} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-bold text-slate-900">{m.name}</span>
+                    <span className="ml-2 font-mono text-[11px] text-indigo-600">({m.code})</span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    {products.filter(p => (p.compatible_models || []).includes(m.code)).length} parts
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
