@@ -126,14 +126,14 @@ export async function upsertProductToSupabase(
     .upsert(
       {
         ...basePayload,
-        inbound_transport_cost: pricing.inboundTransportCost,
+        inbound_transport_pct: pricing.inboundTransportPercent,
         margin_percent: pricing.marginPercent,
         selling_price: pricing.sellingPrice,
       },
       { onConflict: 'sku' }
     );
 
-  if (error && /inbound_transport_cost|margin_percent|selling_price|column/i.test(error.message)) {
+  if (error && /inbound_transport_pct|margin_percent|selling_price|column/i.test(error.message)) {
     const { error: fallbackErr } = await supabase
       .from('products')
       .upsert(basePayload, { onConflict: 'sku' });
@@ -292,7 +292,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
       image_url: row.image_url || undefined,
       base_price: Number(row.base_price) || 0,
       gst_percent: Number(row.gst_percent) || 18,
-      inbound_transport_cost: Number(row.inbound_transport_cost) || 0,
+      inbound_transport_pct: Number(row.inbound_transport_pct) || 0,
       margin_percent:
         row.margin_percent !== null && row.margin_percent !== undefined
           ? Number(row.margin_percent)
@@ -309,7 +309,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
     const pricing = getProductPricing(rawProduct);
     return {
       ...rawProduct,
-      inbound_transport_cost: pricing.inboundTransportCost,
+      inbound_transport_pct: pricing.inboundTransportPercent,
       margin_percent: pricing.marginPercent,
       default_margin_amount: pricing.marginAmount,
       selling_price: pricing.sellingPrice,

@@ -101,7 +101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [newCategory, setNewCategory] = useState('General EV Parts');
   const [newBasePrice, setNewBasePrice] = useState('500');
   const [newGst, setNewGst] = useState('18');
-  const [newInboundTransport, setNewInboundTransport] = useState('0');
+  const [newInboundTransportPct, setNewInboundTransportPct] = useState('0');
   const [newMarginPercent, setNewMarginPercent] = useState('15');
   const [newMinOrderQty, setNewMinOrderQty] = useState('1');
   const [newImageUrl, setNewImageUrl] = useState('');
@@ -113,9 +113,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         parseFloat(newBasePrice) || 0,
         parseFloat(newGst) || 0,
         parseFloat(newMarginPercent) || 0,
-        parseFloat(newInboundTransport) || 0
+        parseFloat(newInboundTransportPct) || 0
       ),
-    [newBasePrice, newGst, newMarginPercent, newInboundTransport]
+    [newBasePrice, newGst, newMarginPercent, newInboundTransportPct]
   );
 
   const editingProductPricing = useMemo(() => {
@@ -128,7 +128,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       editingProduct.base_price,
       editingProduct.gst_percent,
       marginPct,
-      editingProduct.inbound_transport_cost || 0
+      editingProduct.inbound_transport_pct || 0
     );
   }, [editingProduct]);
 
@@ -231,13 +231,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         editingProduct.base_price,
         editingProduct.gst_percent,
         marginPct,
-        editingProduct.inbound_transport_cost || 0
+        editingProduct.inbound_transport_pct || 0
       );
       const normalizedProduct: Product = {
         ...editingProduct,
         base_price: pricing.purchasePrice,
         gst_percent: pricing.gstPercent,
-        inbound_transport_cost: pricing.inboundTransportCost,
+        inbound_transport_pct: pricing.inboundTransportPercent,
         margin_percent: pricing.marginPercent,
         default_margin_amount: pricing.marginAmount,
         selling_price: pricing.sellingPrice,
@@ -255,7 +255,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         parseFloat(newBasePrice) || 0,
         parseFloat(newGst) || 0,
         parseFloat(newMarginPercent) || 0,
-        parseFloat(newInboundTransport) || 0
+        parseFloat(newInboundTransportPct) || 0
       );
       const prod: Product = {
         id: 'p_' + Date.now(),
@@ -267,7 +267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         image_url: newImageUrl || undefined,
         base_price: pricing.purchasePrice,
         gst_percent: pricing.gstPercent,
-        inbound_transport_cost: pricing.inboundTransportCost,
+        inbound_transport_pct: pricing.inboundTransportPercent,
         margin_percent: pricing.marginPercent,
         default_margin_amount: pricing.marginAmount,
         selling_price: pricing.sellingPrice,
@@ -279,7 +279,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
-      setNewInboundTransport('0');
+      setNewInboundTransportPct('0');
       setNewMarginPercent('15');
       setNewMinOrderQty('1');
       setNewImageUrl('');
@@ -615,7 +615,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <th className="p-3.5">Category</th>
                   <th className="p-3.5 text-right">Purchase Price (₹)</th>
                   <th className="p-3.5 text-right">GST %</th>
-                  <th className="p-3.5 text-right">Inbound Tr. (₹)</th>
+                  <th className="p-3.5 text-right">Inbound Tr. (%)</th>
                   <th className="p-3.5 text-right">Margin (%)</th>
                   <th className="p-3.5 text-right">Selling Price (₹)</th>
                   <th className="p-3.5 text-center">Min Qty</th>
@@ -655,7 +655,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     <td className="p-3.5 text-slate-500"><span className="px-2 py-1 bg-slate-100 rounded-md text-[11px]">{p.category}</span></td>
                     <td className="p-3.5 text-right font-semibold text-slate-800">₹{pricing.purchasePrice.toFixed(2)}</td>
                     <td className="p-3.5 text-right text-slate-600">{pricing.gstPercent}%</td>
-                    <td className="p-3.5 text-right text-slate-600">₹{pricing.inboundTransportCost.toFixed(2)}</td>
+                    <td className="p-3.5 text-right">
+                      <span className="font-semibold text-slate-700">{pricing.inboundTransportPercent.toFixed(1)}%</span>
+                      {pricing.inboundTransportAmount > 0 && (
+                        <span className="block text-[10px] text-slate-400">+₹{pricing.inboundTransportAmount.toFixed(2)}</span>
+                      )}
+                    </td>
                     <td className="p-3.5 text-right">
                       <span className="font-semibold text-emerald-700">{pricing.marginPercent.toFixed(1)}%</span>
                       <span className="block text-[10px] text-slate-400">+₹{pricing.marginAmount.toFixed(2)}</span>
@@ -680,7 +685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                         onClick={() =>
                           setEditingProduct({
                             ...p,
-                            inbound_transport_cost: pricing.inboundTransportCost,
+                            inbound_transport_pct: pricing.inboundTransportPercent,
                             margin_percent: pricing.marginPercent,
                             selling_price: pricing.sellingPrice,
                           })
@@ -864,20 +869,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Inbound Transport Cost (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={editingProduct.inbound_transport_cost || 0}
-                    onChange={e =>
-                      setEditingProduct({
-                        ...editingProduct,
-                        inbound_transport_cost: Math.max(0, parseFloat(e.target.value) || 0),
-                      })
-                    }
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <label className="block font-medium text-slate-700 mb-1">Inbound Transport (%)</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={editingProduct.inbound_transport_pct || 0}
+                      onChange={e =>
+                        setEditingProduct({
+                          ...editingProduct,
+                          inbound_transport_pct: Math.max(0, parseFloat(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full pl-3 pr-7 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="absolute right-3 top-2 text-slate-400 font-bold">%</span>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Margin (%)</label>
@@ -925,13 +933,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <div className="flex justify-between text-slate-600">
                     <span>Purchase Price + {editingProductPricing.gstPercent}% GST:</span>
                     <span className="font-semibold text-slate-800">
-                      ₹{editingProductPricing.purchasePrice.toFixed(2)} + ₹{editingProductPricing.purchaseGstAmount.toFixed(2)}
+                      ₹{editingProductPricing.purchasePrice.toFixed(2)} + ₹{editingProductPricing.purchaseGstAmount.toFixed(2)} = ₹{editingProductPricing.purchaseWithGst.toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between text-slate-600">
-                    <span>+ Inbound Transport Cost:</span>
+                    <span>+ Inbound Transport ({editingProductPricing.inboundTransportPercent.toFixed(1)}%):</span>
                     <span className="font-semibold text-slate-800">
-                      +₹{editingProductPricing.inboundTransportCost.toFixed(2)} (Landed: ₹{editingProductPricing.landedCost.toFixed(2)})
+                      +₹{editingProductPricing.inboundTransportAmount.toFixed(2)} (Landed: ₹{editingProductPricing.landedCost.toFixed(2)})
                     </span>
                   </div>
                   <div className="flex justify-between text-emerald-700">
@@ -1200,15 +1208,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Inbound Transport Cost (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={newInboundTransport}
-                    onChange={e => setNewInboundTransport(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <label className="block font-medium text-slate-700 mb-1">Inbound Transport (%)</label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={newInboundTransportPct}
+                      onChange={e => setNewInboundTransportPct(e.target.value)}
+                      className="w-full pl-3 pr-7 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <span className="absolute right-3 top-2 text-slate-400 font-bold">%</span>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Margin (%)</label>
@@ -1242,13 +1253,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 <div className="flex justify-between text-slate-600">
                   <span>Purchase Price + {newProductPricing.gstPercent}% GST:</span>
                   <span className="font-semibold text-slate-800">
-                    ₹{newProductPricing.purchasePrice.toFixed(2)} + ₹{newProductPricing.purchaseGstAmount.toFixed(2)}
+                    ₹{newProductPricing.purchasePrice.toFixed(2)} + ₹{newProductPricing.purchaseGstAmount.toFixed(2)} = ₹{newProductPricing.purchaseWithGst.toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>+ Inbound Transport Cost:</span>
+                  <span>+ Inbound Transport ({newProductPricing.inboundTransportPercent.toFixed(1)}%):</span>
                   <span className="font-semibold text-slate-800">
-                    +₹{newProductPricing.inboundTransportCost.toFixed(2)} (Landed: ₹{newProductPricing.landedCost.toFixed(2)})
+                    +₹{newProductPricing.inboundTransportAmount.toFixed(2)} (Landed: ₹{newProductPricing.landedCost.toFixed(2)})
                   </span>
                 </div>
                 <div className="flex justify-between text-emerald-700">

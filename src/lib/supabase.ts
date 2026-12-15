@@ -98,7 +98,7 @@ class LocalStorageDB {
       const pricing = getProductPricing(p);
       return {
         ...p,
-        inbound_transport_cost: pricing.inboundTransportCost,
+        inbound_transport_pct: pricing.inboundTransportPercent,
         margin_percent: pricing.marginPercent,
         default_margin_amount: pricing.marginAmount,
         selling_price: pricing.sellingPrice,
@@ -164,7 +164,7 @@ class LocalStorageDB {
           id: prev.id,
           base_price: prev.base_price,
           gst_percent: prev.gst_percent,
-          inbound_transport_cost: prev.inbound_transport_cost || 0,
+          inbound_transport_pct: prev.inbound_transport_pct || 0,
           margin_percent: prev.margin_percent,
           default_margin_amount: prev.default_margin_amount,
           selling_price: prev.selling_price,

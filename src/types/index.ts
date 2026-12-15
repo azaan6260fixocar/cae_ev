@@ -39,7 +39,7 @@ export interface Product {
   image_url?: string;
   base_price: number; // Purchase price (ex-GST)
   gst_percent: number; // 0, 5, 12, 18, 28
-  inbound_transport_cost?: number; // Inbound transportation cost per piece (₹) added to purchase cost before margin
+  inbound_transport_pct?: number; // Inbound transportation (%) added to purchase cost before margin
   margin_percent?: number; // Margin % set by admin
   default_margin_amount: number; // Computed margin amount (₹)
   selling_price?: number; // Final selling price (incl. GST) visible to dealers & customers

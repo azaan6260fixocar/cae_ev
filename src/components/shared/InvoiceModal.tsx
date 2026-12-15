@@ -118,7 +118,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
                 <span>₹{order.total_gst.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>Local Transport:</span>
+                <span>Outbound Transport (Fixed):</span>
                 <span>
                   {order.status === 'pending' && order.transport_quote_status !== 'quoted'
                     ? 'Pending Quote'

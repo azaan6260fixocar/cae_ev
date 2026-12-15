@@ -317,13 +317,13 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                       {order.status === 'pending' && order.transport_quote_status !== 'quoted' ? (
                         <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
                           <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>Local Transport: Quote Pending</span>
+                          <span>Outbound Transport: Quote Pending</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center space-x-1 text-[11px] font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-1">
                           <Truck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                           <span>
-                            Local Transport: <strong>₹{order.total_transport.toFixed(2)}</strong>
+                            Outbound Transport: <strong>₹{order.total_transport.toFixed(2)}</strong>
                             {order.transport_notes ? ` (${order.transport_notes})` : ''}
                           </span>
                         </span>
@@ -566,12 +566,12 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
               <Truck className="w-5 h-5" />
               <h3 className="text-lg font-bold text-slate-900">
                 {transportModalOrder.status === 'pending'
-                  ? 'Quote Local Transport & Confirm PO'
-                  : 'Update Local Transport Quote'}
+                  ? 'Quote Outbound Transport & Confirm PO'
+                  : 'Update Outbound Transport Quote'}
               </h3>
             </div>
             <p className="text-xs text-slate-500 mb-4">
-              PO <strong className="font-mono text-slate-800">{transportModalOrder.order_number}</strong> • Set local delivery charge based on dealer&apos;s location.
+              PO <strong className="font-mono text-slate-800">{transportModalOrder.order_number}</strong> • Enter a fixed outbound transport charge (₹) to add to the selling price based on the dealer&apos;s location.
             </p>
 
             <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs mb-4 space-y-1">
@@ -590,7 +590,7 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
             <form onSubmit={handleSaveTransportAndConfirm} className="space-y-4 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Local Transport Charge (₹)
+                  Outbound Transport Fixed Amount (₹)
                 </label>
                 <input
                   type="number"
@@ -602,7 +602,7 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 font-bold text-slate-900"
                 />
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Enter 0 for self-pickup or free local delivery.
+                  Fixed rupee amount added on top of the Selling Price total (enter 0 for self-pickup).
                 </p>
               </div>
 
@@ -627,7 +627,7 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-600">
-                  <span>Local Transport Quote:</span>
+                  <span>+ Outbound Transport (Fixed ₹):</span>
                   <span className="font-semibold text-emerald-700">
                     +₹{Math.max(0, parseFloat(transportQuoteInput) || 0).toFixed(2)}
                   </span>

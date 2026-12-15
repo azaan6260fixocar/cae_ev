@@ -747,16 +747,16 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   <div className="flex justify-between items-center text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                     <span className="flex items-center space-x-1 font-medium">
                       <Truck className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Local Transport:</span>
+                      <span>Outbound Transport:</span>
                     </span>
-                    <span className="font-bold text-[11px]">Quoted after PO</span>
+                    <span className="font-bold text-[11px]">Fixed ₹ quoted after PO</span>
                   </div>
                   <div className="flex justify-between text-sm font-black text-slate-900 pt-3 border-t border-slate-200">
                     <span>Items PO Total:</span>
                     <span className="text-indigo-600">₹{cartGrandTotal.toFixed(2)}</span>
                   </div>
                   <p className="text-[10px] text-slate-500">
-                    * Final payable total will include the local transport charge quoted by Admin/Manager for your delivery location.
+                    * A fixed outbound transport charge (₹) based on your delivery location will be added to the Selling Price total upon PO approval.
                   </p>
                 </div>
 
@@ -819,7 +819,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                   <th className="p-3.5">PO / Order No.</th>
                   <th className="p-3.5">Delivery Location</th>
                   <th className="p-3.5">Order Stage</th>
-                  <th className="p-3.5">Local Transport</th>
+                  <th className="p-3.5">Outbound Transport</th>
                   <th className="p-3.5">Payment Status</th>
                   <th className="p-3.5 text-right">Total (₹)</th>
                   <th className="p-3.5 text-right">Paid / Due</th>
