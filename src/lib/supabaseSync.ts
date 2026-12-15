@@ -1,0 +1,284 @@
+import { supabase, localDB } from './supabase';
+import { Product } from '../types';
+
+export interface SupabaseAuthStatus {
+  configured: boolean;
+  authenticated: boolean;
+  email?: string;
+  userId?: string;
+  role?: string;
+  isAdmin: boolean;
+  reason?: string;
+}
+
+export async function getSupabaseAdminStatus(): Promise<SupabaseAuthStatus> {
+  if (!supabase) {
+    return {
+      configured: false,
+      authenticated: false,
+      isAdmin: false,
+      reason: 'Supabase URL / Anon Key environment variables are not configured.',
+    };
+  }
+
+  const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+  if (sessionErr || !sessionData.session) {
+    return {
+      configured: true,
+      authenticated: false,
+      isAdmin: false,
+      reason: 'You are in Demo Mode (not signed in via Supabase Auth). Click your profile menu → Sign Out, then sign in with your Supabase Admin email & password.',
+    };
+  }
+
+  const user = sessionData.session.user;
+  const { data: profile, error: profileErr } = await supabase
+    .from('user_profiles')
+    .select('role, is_active')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profileErr) {
+    return {
+      configured: true,
+      authenticated: true,
+      email: user.email,
+      userId: user.id,
+      isAdmin: false,
+      reason: `Could not read user_profiles: ${profileErr.message}`,
+    };
+  }
+
+  if (!profile) {
+    return {
+      configured: true,
+      authenticated: true,
+      email: user.email,
+      userId: user.id,
+      isAdmin: false,
+      reason: `Signed in as ${user.email}, but no row exists in public.user_profiles for ID ${user.id} with role = 'admin'.`,
+    };
+  }
+
+  if (profile.role !== 'admin' || !profile.is_active) {
+    return {
+      configured: true,
+      authenticated: true,
+      email: user.email,
+      userId: user.id,
+      role: profile.role,
+      isAdmin: false,
+      reason: `Signed in as ${user.email}, but role is '${profile.role}' (must be active 'admin' to upload images and update products).`,
+    };
+  }
+
+  return {
+    configured: true,
+    authenticated: true,
+    email: user.email,
+    userId: user.id,
+    role: profile.role,
+    isAdmin: true,
+  };
+}
+
+export function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string; ext: string } {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+);base64/);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { blob: new Blob([bytes], { type: mimeType }), mimeType, ext };
+}
+
+export async function uploadSingleProductToSupabase(
+  product: Product,
+  blob: Blob,
+  mimeType: string
+): Promise<{ publicUrl?: string; storageError?: string; dbError?: string }> {
+  if (!supabase) {
+    return { storageError: 'Supabase is not configured.' };
+  }
+
+  const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'png';
+  const safeSku = product.sku.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const storagePath = `${safeSku}.${ext}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from('product-images')
+    .upload(storagePath, blob, {
+      upsert: true,
+      contentType: mimeType,
+    });
+
+  if (uploadErr) {
+    return { storageError: uploadErr.message };
+  }
+
+  const { data: pub } = supabase.storage
+    .from('product-images')
+    .getPublicUrl(storagePath);
+
+  const publicUrl = pub?.publicUrl ? `${pub.publicUrl}?v=${Date.now()}` : undefined;
+
+  const { error: dbErr } = await supabase
+    .from('products')
+    .upsert(
+      {
+        serial_no: product.serial_no,
+        sku: product.sku,
+        name: product.name,
+        category: product.category,
+        base_price: product.base_price,
+        gst_percent: product.gst_percent,
+        default_margin_amount: product.default_margin_amount,
+        is_active: product.is_active,
+        image_url: publicUrl || product.image_url || null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'sku' }
+    );
+
+  if (dbErr) {
+    return { publicUrl, dbError: dbErr.message };
+  }
+
+  return { publicUrl };
+}
+
+export interface BulkSyncResult {
+  uploaded: number;
+  dbUpdated: number;
+  failed: number;
+  firstError?: string;
+  updatedProducts: Product[];
+}
+
+/**
+ * Uploads all products whose image_url is currently a local base64 data URL
+ * (from an earlier Excel import) to Supabase Storage (`product-images`) and
+ * upserts them into `public.products`.
+ */
+export async function syncLocalImagesToSupabase(
+  products: Product[],
+  onProgress?: (done: number, total: number) => void
+): Promise<BulkSyncResult> {
+  const status = await getSupabaseAdminStatus();
+  if (!status.isAdmin) {
+    return {
+      uploaded: 0,
+      dbUpdated: 0,
+      failed: products.length,
+      firstError: status.reason || 'Supabase Admin authentication required.',
+      updatedProducts: products,
+    };
+  }
+
+  const targets = products.filter(p => p.image_url?.startsWith('data:image/'));
+  if (targets.length === 0) {
+    // Still sync catalog rows if none are data URLs
+    return {
+      uploaded: 0,
+      dbUpdated: 0,
+      failed: 0,
+      firstError: 'No local extracted images waiting to upload. Re-import your .xlsx file if needed.',
+      updatedProducts: products,
+    };
+  }
+
+  let uploaded = 0;
+  let dbUpdated = 0;
+  let failed = 0;
+  let firstError: string | undefined;
+  const urlUpdates: { productId: string; imageUrl: string }[] = [];
+
+  for (let i = 0; i < targets.length; i++) {
+    const prod = targets[i];
+    try {
+      const { blob, mimeType } = dataUrlToBlob(prod.image_url!);
+      const res = await uploadSingleProductToSupabase(prod, blob, mimeType);
+      if (res.storageError) {
+        failed++;
+        if (!firstError) firstError = `Storage bucket error: ${res.storageError}`;
+      } else if (res.dbError) {
+        uploaded++;
+        failed++;
+        if (!firstError) firstError = `Database error on SKU ${prod.sku}: ${res.dbError}`;
+      } else if (res.publicUrl) {
+        uploaded++;
+        dbUpdated++;
+        urlUpdates.push({ productId: prod.id, imageUrl: res.publicUrl });
+      }
+    } catch (err: any) {
+      failed++;
+      if (!firstError) firstError = err?.message || 'Unexpected error during upload.';
+    }
+    onProgress?.(i + 1, targets.length);
+  }
+
+  const updatedProducts =
+    urlUpdates.length > 0 ? localDB.updateProductImages(urlUpdates) : products;
+
+  return { uploaded, dbUpdated, failed, firstError, updatedProducts };
+}
+
+/**
+ * Pulls products from Supabase `public.products` and merges them into localDB
+ * so images uploaded to Supabase appear across browsers & roles.
+ */
+export async function pullProductsFromSupabase(): Promise<Product[] | null> {
+  if (!supabase) return null;
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return null;
+
+  const { data, error } = await supabase
+    .from('products')
+    .select('*')
+    .order('serial_no', { ascending: true });
+
+  if (error || !data || data.length === 0) return null;
+
+  const mapped: Product[] = data.map((row: any) => ({
+    id: row.id,
+    serial_no: row.serial_no || '',
+    sku: row.sku,
+    name: row.name,
+    category: row.category || 'General EV Parts',
+    image_url: row.image_url || undefined,
+    base_price: Number(row.base_price) || 0,
+    gst_percent: Number(row.gst_percent) || 18,
+    default_margin_amount: Number(row.default_margin_amount) || 0,
+    is_active: row.is_active !== false,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }));
+
+  // Prefer Supabase image_url over stock placeholders, while keeping unsynced local data: URLs
+  const existing = localDB.getProducts();
+  const bySku = new Map(existing.map(p => [p.sku.toLowerCase(), p]));
+
+  const merged: Product[] = mapped.map(remote => {
+    const local = bySku.get(remote.sku.toLowerCase());
+    const useLocalUnsynced =
+      !remote.image_url && local?.image_url?.startsWith('data:image/');
+    return {
+      ...remote,
+      image_url: remote.image_url || (useLocalUnsynced ? local?.image_url : local?.image_url),
+    };
+  });
+
+  // Also preserve any local CSV items not yet inserted into Supabase
+  const remoteSkus = new Set(mapped.map(p => p.sku.toLowerCase()));
+  for (const local of existing) {
+    if (!remoteSkus.has(local.sku.toLowerCase())) {
+      merged.push(local);
+    }
+  }
+
+  localStorage.setItem('cae_products', JSON.stringify(merged));
+  return merged;
+}

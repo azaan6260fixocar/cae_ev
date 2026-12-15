@@ -6,7 +6,7 @@ import { ManagerDashboard } from './components/manager/ManagerDashboard';
 import { DealerDashboard } from './components/dealer/DealerDashboard';
 import { AccountantDashboard } from './components/accountant/AccountantDashboard';
 import { PackagerDashboard } from './components/packager/PackagerDashboard';
-import { localDB } from './lib/supabase';
+import { localDB, supabase } from './lib/supabase';
 import { UserProfile } from './types';
 
 export default function App() {
@@ -23,7 +23,10 @@ export default function App() {
     return 'catalog';
   });
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
     localStorage.removeItem('cae_current_user');
     setUser(null);
   };

@@ -35,11 +35,11 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
       }
       if (data.user) {
         // Fetch profile
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from('user_profiles')
           .select('*')
           .eq('id', data.user.id)
-          .single();
+          .maybeSingle();
 
         if (profile) {
           localDB.setCurrentUser(profile);
@@ -47,6 +47,14 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
           setLoading(false);
           return;
         }
+
+        setError(
+          profileError
+            ? `Supabase signed in (${data.user.email}), but reading user_profiles failed: ${profileError.message}`
+            : `Supabase signed in (${data.user.email}), but no row exists in public.user_profiles for user ID ${data.user.id}. Insert your admin row into user_profiles first.`
+        );
+        setLoading(false);
+        return;
       }
     }
 

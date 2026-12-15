@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { localDB, supabase } from '../../lib/supabase';
 import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
+import {
+  getSupabaseAdminStatus,
+  pullProductsFromSupabase,
+  SupabaseAuthStatus,
+  syncLocalImagesToSupabase,
+} from '../../lib/supabaseSync';
 import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
 import { Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2 } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentUser: UserProfile;
@@ -19,22 +25,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [showAddProductModal, setShowAddProductModal] = useState(false);
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [showXlsxImportModal, setShowXlsxImportModal] = useState(false);
-  const [notification, setNotification] = useState<string | null>(null);
+  const [notification, setNotification] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseAuthStatus | null>(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
 
-  // Hydrate all 206 products from the attached CSV catalog once so every sheet row matches
+  const pendingLocalImagesCount = useMemo(
+    () => products.filter(p => p.image_url?.startsWith('data:image/')).length,
+    [products]
+  );
+
+  // Hydrate all 206 products from CSV and pull latest from Supabase if authenticated
   useEffect(() => {
-    if (localDB.getProducts().length < 30) {
-      fetchFullCsvCatalog()
-        .then(csvProducts => {
+    getSupabaseAdminStatus().then(setSupabaseStatus);
+
+    const initCatalog = async () => {
+      if (localDB.getProducts().length < 30) {
+        try {
+          const csvProducts = await fetchFullCsvCatalog();
           if (csvProducts.length > 0) {
             const merged = localDB.mergeCatalogProducts(csvProducts);
             setProducts([...merged]);
           }
-        })
-        .catch(() => {
+        } catch {
           // Keep default seed catalog if fetch fails
-        });
-    }
+        }
+      }
+
+      const remoteMerged = await pullProductsFromSupabase();
+      if (remoteMerged) {
+        setProducts([...remoteMerged]);
+      }
+    };
+
+    initCatalog();
   }, []);
 
   // New product form state
@@ -102,7 +126,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         }
       }
       setEditingProduct(null);
-      setNotification('Product, pricing & image updated successfully.');
+      setNotification({ type: 'success', text: 'Product, pricing & image updated successfully.' });
     } else {
       const prod: Product = {
         id: 'p_' + Date.now(),
@@ -121,10 +145,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       setNewSku('');
       setNewName('');
       setNewImageUrl('');
-      setNotification('New product added to catalog.');
+      setNotification({ type: 'success', text: 'New product added to catalog.' });
     }
     setProducts([...localDB.getProducts()]);
-    setTimeout(() => setNotification(null), 3500);
+    setTimeout(() => setNotification(null), 4000);
+  };
+
+  const handleSyncLocalImagesToSupabase = async () => {
+    setSyncingCloud(true);
+    setSyncProgress({ done: 0, total: pendingLocalImagesCount });
+    try {
+      const result = await syncLocalImagesToSupabase(products, (done, total) => {
+        setSyncProgress({ done, total });
+      });
+      setProducts([...result.updatedProducts]);
+      const refreshedStatus = await getSupabaseAdminStatus();
+      setSupabaseStatus(refreshedStatus);
+
+      if (result.firstError) {
+        setNotification({
+          type: 'warning',
+          text:
+            result.uploaded > 0
+              ? `Uploaded ${result.uploaded} images, ${result.failed} failed. Error: ${result.firstError}`
+              : `Could not upload to Supabase: ${result.firstError}`,
+        });
+      } else {
+        setNotification({
+          type: 'success',
+          text: `Uploaded ${result.uploaded} photos to Supabase Storage (product-images) and updated ${result.dbUpdated} rows in public.products!`,
+        });
+      }
+    } finally {
+      setSyncingCloud(false);
+      setSyncProgress(null);
+    }
   };
 
   const handleApplySheetImages = (
@@ -133,25 +188,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   ) => {
     const updated = localDB.updateProductImages(updates);
     setProducts([...updated]);
-    if (summary.supabaseUploaded > 0 && summary.supabaseDbUpdated > 0) {
-      setNotification(
-        `Synced ${summary.supabaseUploaded} photos to Supabase Storage (product-images) and updated ${summary.supabaseDbUpdated} rows in public.products!`
-      );
+    if (summary.supabaseUploaded > 0 && summary.supabaseDbUpdated > 0 && !summary.supabaseError) {
+      setNotification({
+        type: 'success',
+        text: `Synced ${summary.supabaseUploaded} photos to Supabase Storage (product-images) and updated ${summary.supabaseDbUpdated} rows in public.products!`,
+      });
     } else if (summary.supabaseError) {
-      setNotification(
-        `Linked ${summary.totalLinked} photos in browser preview. Supabase sync note: ${summary.supabaseError}`
-      );
+      setNotification({
+        type: 'warning',
+        text: `Linked ${summary.totalLinked} photos locally in your browser, but Supabase upload was skipped/failed: ${summary.supabaseError}`,
+      });
     } else {
-      setNotification(`Linked ${summary.totalLinked} product images to the catalog.`);
+      setNotification({
+        type: 'success',
+        text: `Linked ${summary.totalLinked} product images to the catalog.`,
+      });
     }
-    setTimeout(() => setNotification(null), 8000);
   };
 
   const handleDeleteProduct = (id: string) => {
     if (confirm('Are you sure you want to delete this product?')) {
       localDB.deleteProduct(id);
       setProducts([...localDB.getProducts()]);
-      setNotification('Product deleted.');
+      setNotification({ type: 'success', text: 'Product deleted.' });
       setTimeout(() => setNotification(null), 3000);
     }
   };
@@ -185,7 +244,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         setShowAddUserModal(false);
         setUserEmail('');
         setUserFullName('');
-        setNotification(`Employee / Dealer ${userFullName} created successfully!`);
+        setNotification({ type: 'success', text: `Employee / Dealer ${userFullName} created successfully!` });
       } else {
         alert(data.error || 'Failed to create user');
       }
@@ -202,7 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       localDB.saveUser(newUser);
       setUsers([...localDB.getUsers()]);
       setShowAddUserModal(false);
-      setNotification('User created successfully in local mode.');
+      setNotification({ type: 'success', text: 'User created successfully in local mode.' });
     }
     setTimeout(() => setNotification(null), 3500);
   };
@@ -243,15 +302,63 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       </div>
 
       {notification && (
-        <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 text-xs rounded-2xl flex items-center space-x-2">
-          <CheckCircle className="w-4 h-4 text-emerald-600" />
-          <span>{notification}</span>
+        <div
+          className={`p-4 text-xs rounded-2xl flex items-start justify-between gap-3 border ${
+            notification.type === 'warning'
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800'
+          }`}
+        >
+          <div className="flex items-start space-x-2">
+            {notification.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            )}
+            <span>{notification.text}</span>
+          </div>
+          <button
+            onClick={() => setNotification(null)}
+            className="text-[11px] font-semibold underline shrink-0"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
       {/* CATALOG SUB-TAB */}
       {subTab === 'catalog' && (
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          {pendingLocalImagesCount > 0 && (
+            <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-start sm:items-center space-x-2 text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  <strong>{pendingLocalImagesCount} extracted product photos</strong> are currently stored only in your browser and not uploaded to Supabase yet.
+                  {supabaseStatus && !supabaseStatus.isAdmin && (
+                    <span className="ml-1 text-amber-800">({supabaseStatus.reason})</span>
+                  )}
+                </span>
+              </div>
+              <button
+                onClick={handleSyncLocalImagesToSupabase}
+                disabled={syncingCloud}
+                className="flex items-center justify-center space-x-1.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold rounded-xl shadow-sm whitespace-nowrap transition-all"
+              >
+                {syncingCloud ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading {syncProgress?.done}/{syncProgress?.total}...</span>
+                  </>
+                ) : (
+                  <>
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>Upload {pendingLocalImagesCount} Photos to Supabase</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
           <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />

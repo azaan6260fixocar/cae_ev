@@ -1,6 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Product } from '../../types';
-import { supabase } from '../../lib/supabase';
+import {
+  getSupabaseAdminStatus,
+  SupabaseAuthStatus,
+  uploadSingleProductToSupabase,
+} from '../../lib/supabaseSync';
 import {
   ExtractedSheetImage,
   extractImagesFromXlsx,
@@ -45,6 +49,11 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
   const [sheets, setSheets] = useState<SheetSummary[]>([]);
   const [selectedSheet, setSelectedSheet] = useState<string>('ALL');
   const [extracted, setExtracted] = useState<ExtractedSheetImage[]>([]);
+  const [authStatus, setAuthStatus] = useState<SupabaseAuthStatus | null>(null);
+
+  useEffect(() => {
+    getSupabaseAdminStatus().then(setAuthStatus);
+  }, []);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,15 +126,10 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
     let supabaseDbUpdated = 0;
     let firstSupabaseError: string | undefined;
 
-    let hasSupabaseSession = false;
-    if (supabase) {
-      const { data: sessionData } = await supabase.auth.getSession();
-      hasSupabaseSession = Boolean(sessionData.session);
-      if (!hasSupabaseSession) {
-        firstSupabaseError = 'Not signed in via Supabase Auth (Demo mode only — saved locally in browser).';
-      }
-    } else {
-      firstSupabaseError = 'Supabase env vars not set (saved locally in browser only).';
+    const liveStatus = await getSupabaseAdminStatus();
+    setAuthStatus(liveStatus);
+    if (!liveStatus.isAdmin) {
+      firstSupabaseError = liveStatus.reason;
     }
 
     try {
@@ -134,51 +138,20 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
         const prod = products.find(p => p.id === item.matchedProductId);
         let finalUrl = item.previewDataUrl;
 
-        // If Supabase is configured & user is authenticated, upload to `product-images` bucket & upsert `products.image_url`
-        if (supabase && hasSupabaseSession && prod) {
-          const ext = item.mimeType.split('/')[1] || 'png';
-          const storagePath = `${prod.sku.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
-          const { error: uploadErr } = await supabase.storage
-            .from('product-images')
-            .upload(storagePath, item.blob, {
-              upsert: true,
-              contentType: item.mimeType,
-            });
-
-          if (uploadErr) {
-            if (!firstSupabaseError) firstSupabaseError = `Storage upload failed: ${uploadErr.message}`;
+        if (liveStatus.isAdmin && prod) {
+          const res = await uploadSingleProductToSupabase(prod, item.blob, item.mimeType);
+          if (res.storageError) {
+            if (!firstSupabaseError) firstSupabaseError = `Storage bucket error: ${res.storageError}`;
           } else {
-            const { data: pub } = supabase.storage
-              .from('product-images')
-              .getPublicUrl(storagePath);
-            if (pub?.publicUrl) {
-              finalUrl = pub.publicUrl;
+            if (res.publicUrl) {
+              finalUrl = res.publicUrl;
               supabaseUploaded++;
             }
-          }
-
-          const { error: dbErr } = await supabase
-            .from('products')
-            .upsert(
-              {
-                serial_no: prod.serial_no,
-                sku: prod.sku,
-                name: prod.name,
-                category: prod.category,
-                base_price: prod.base_price,
-                gst_percent: prod.gst_percent,
-                default_margin_amount: prod.default_margin_amount,
-                is_active: prod.is_active,
-                image_url: finalUrl,
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'sku' }
-            );
-
-          if (dbErr) {
-            if (!firstSupabaseError) firstSupabaseError = `Database update failed: ${dbErr.message}`;
-          } else {
-            supabaseDbUpdated++;
+            if (res.dbError) {
+              if (!firstSupabaseError) firstSupabaseError = `Database error on ${prod.sku}: ${res.dbError}`;
+            } else {
+              supabaseDbUpdated++;
+            }
           }
         }
 
@@ -395,13 +368,17 @@ export const XlsxImageImportModal: React.FC<XlsxImageImportModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center space-x-2 text-xs text-slate-500">
-            <Database className="w-4 h-4 text-indigo-600" />
-            <span>
-              {supabase
-                ? 'Supabase connected: uploads to product-images bucket & updates products.image_url'
-                : 'Local mode: saves compressed thumbnails to catalog (connect Supabase to sync to Storage)'}
-            </span>
+          <div className="flex items-center space-x-2 text-xs">
+            <Database className={`w-4 h-4 shrink-0 ${authStatus?.isAdmin ? 'text-emerald-600' : 'text-amber-600'}`} />
+            {authStatus?.isAdmin ? (
+              <span className="text-emerald-700 font-medium">
+                Supabase Admin signed in ({authStatus.email}): will upload to <strong>product-images</strong> bucket &amp; update <strong>products.image_url</strong>.
+              </span>
+            ) : (
+              <span className="text-amber-700">
+                {authStatus?.reason || 'Checking Supabase session...'}
+              </span>
+            )}
           </div>
           <div className="flex items-center space-x-2">
             <button
