@@ -167,11 +167,20 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
               return (
                 <div key={p.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition-all group">
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-mono text-xs font-bold px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg">{p.sku}</span>
-                      <span className="text-[11px] text-slate-400">{p.category}</span>
+                    <div className="relative h-40 mb-3 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
+                      <img
+                        src={p.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=400&q=80'}
+                        alt={p.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <span className="absolute top-2 left-2 font-mono text-[10px] font-bold px-2 py-0.5 bg-slate-900/80 backdrop-blur-md text-white rounded-md">
+                        {p.sku}
+                      </span>
                     </div>
-                    <h3 className="font-bold text-slate-900 text-sm leading-snug group-hover:text-indigo-600 transition-colors mb-2">{p.name}</h3>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[11px] text-indigo-600 font-semibold">{p.category}</span>
+                    </div>
+                    <h3 className="font-bold text-slate-900 text-sm leading-snug group-hover:text-indigo-600 transition-colors mb-2 line-clamp-2">{p.name}</h3>
                   </div>
 
                   <div className="mt-4 pt-4 border-t border-slate-100">

@@ -77,9 +77,16 @@ export const PackagerDashboard: React.FC<PackagerDashboardProps> = ({ currentUse
                     const prod = products.find(p => p.id === item.product_id);
                     return (
                       <div key={idx} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                        <div>
-                          <p className="font-bold text-slate-900">{prod?.name || 'EV Spare Part'}</p>
-                          <p className="font-mono text-purple-600 mt-0.5">SKU: {prod?.sku}</p>
+                        <div className="flex items-center space-x-3">
+                          <img
+                            src={prod?.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
+                            alt={prod?.name || 'Part'}
+                            className="w-12 h-12 rounded-lg object-cover border border-slate-200"
+                          />
+                          <div>
+                            <p className="font-bold text-slate-900">{prod?.name || 'EV Spare Part'}</p>
+                            <p className="font-mono text-purple-600 mt-0.5">SKU: {prod?.sku}</p>
+                          </div>
                         </div>
                         <div className="text-right">
                           <span className="px-3 py-1 bg-purple-100 text-purple-800 font-bold rounded-lg text-xs">Qty: {item.qty}</span>

@@ -195,6 +195,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                  <th className="p-3.5">Image</th>
                   <th className="p-3.5">SKU / Serial</th>
                   <th className="p-3.5">Part Name</th>
                   <th className="p-3.5">Category</th>
@@ -207,6 +208,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.map(p => (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="p-3.5">
+                      <img
+                        src={p.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
+                        alt={p.name}
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-sm"
+                      />
+                    </td>
                     <td className="p-3.5 font-mono font-bold text-indigo-600">{p.sku}</td>
                     <td className="p-3.5 font-medium text-slate-900 max-w-xs truncate">{p.name}</td>
                     <td className="p-3.5 text-slate-500"><span className="px-2 py-1 bg-slate-100 rounded-md text-[11px]">{p.category}</span></td>
