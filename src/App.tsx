@@ -1,38 +1,86 @@
-import React, { useState } from 'react';
-import { Login } from './components/Login';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { RoleLayout } from './components/RoleLayout';
-import { AdminDashboard } from './components/admin/AdminDashboard';
-import { ManagerDashboard } from './components/manager/ManagerDashboard';
-import { DealerDashboard } from './components/dealer/DealerDashboard';
-import { AccountantDashboard } from './components/accountant/AccountantDashboard';
-import { PackagerDashboard } from './components/packager/PackagerDashboard';
 import { localDB, supabase } from './lib/supabase';
 import { UserProfile } from './types';
 
-export default function App() {
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    return localDB.getCurrentUser();
-  });
-  const [activeTab, setActiveTab] = useState<string>(() => {
-    const u = localDB.getCurrentUser();
-    if (u?.role === 'admin') return 'catalog';
-    if (u?.role === 'manager') return 'orders';
-    if (u?.role === 'dealer') return 'catalog';
-    if (u?.role === 'accountant') return 'ledgers';
-    if (u?.role === 'packager') return 'queue';
-    return 'catalog';
-  });
+// Code-split each role dashboard & login so mobile devices only load the active role
+const Login = lazy(() =>
+  import('./components/Login').then(m => ({ default: m.Login }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
+);
+const ManagerDashboard = lazy(() =>
+  import('./components/manager/ManagerDashboard').then(m => ({ default: m.ManagerDashboard }))
+);
+const DealerDashboard = lazy(() =>
+  import('./components/dealer/DealerDashboard').then(m => ({ default: m.DealerDashboard }))
+);
+const AccountantDashboard = lazy(() =>
+  import('./components/accountant/AccountantDashboard').then(m => ({
+    default: m.AccountantDashboard,
+  }))
+);
+const PackagerDashboard = lazy(() =>
+  import('./components/packager/PackagerDashboard').then(m => ({ default: m.PackagerDashboard }))
+);
 
-  const handleLogout = async () => {
+function getDefaultTabForRole(role?: UserProfile['role']): string {
+  switch (role) {
+    case 'admin':
+      return 'catalog';
+    case 'manager':
+      return 'orders';
+    case 'dealer':
+      return 'catalog';
+    case 'accountant':
+      return 'ledgers';
+    case 'packager':
+      return 'queue';
+    default:
+      return 'catalog';
+  }
+}
+
+const DashboardLoader: React.FC = () => (
+  <div className="min-h-[45vh] flex flex-col items-center justify-center gap-3 text-slate-500">
+    <div className="w-8 h-8 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin" />
+    <p className="text-xs font-medium">Loading workspace...</p>
+  </div>
+);
+
+export default function App() {
+  const [user, setUser] = useState<UserProfile | null>(() => localDB.getCurrentUser());
+  const [activeTab, setActiveTab] = useState<string>(() =>
+    getDefaultTabForRole(localDB.getCurrentUser()?.role)
+  );
+
+  const handleLogin = useCallback((u: UserProfile) => {
+    localDB.setCurrentUser(u);
+    setUser(u);
+    setActiveTab(getDefaultTabForRole(u.role));
+  }, []);
+
+  const handleSwitchUser = useCallback((u: UserProfile) => {
+    localDB.setCurrentUser(u);
+    setUser(u);
+    setActiveTab(getDefaultTabForRole(u.role));
+  }, []);
+
+  const handleLogout = useCallback(async () => {
     if (supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
-    localStorage.removeItem('cae_current_user');
+    localDB.clearCurrentUser();
     setUser(null);
-  };
+  }, []);
 
   if (!user) {
-    return <Login onLogin={u => { setUser(u); setActiveTab(u.role === 'admin' ? 'catalog' : u.role === 'dealer' ? 'catalog' : u.role === 'accountant' ? 'ledgers' : u.role === 'packager' ? 'queue' : 'orders'); }} />;
+    return (
+      <Suspense fallback={<DashboardLoader />}>
+        <Login onLogin={handleLogin} />
+      </Suspense>
+    );
   }
 
   const renderDashboard = () => {
@@ -56,10 +104,11 @@ export default function App() {
     <RoleLayout
       user={user}
       onLogout={handleLogout}
+      onSwitchUser={handleSwitchUser}
       activeTab={activeTab}
       setActiveTab={setActiveTab}
     >
-      {renderDashboard()}
+      <Suspense fallback={<DashboardLoader />}>{renderDashboard()}</Suspense>
     </RoleLayout>
   );
 }

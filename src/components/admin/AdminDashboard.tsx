@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { localDB, supabase } from '../../lib/supabase';
 import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
@@ -14,10 +14,14 @@ import {
   upsertProductToSupabase,
 } from '../../lib/supabaseSync';
 import { calculateProductPricing, getProductPricing } from '../../lib/pricing';
-import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
+import type { ImageSyncSummary } from './XlsxImageImportModal';
 import { OrderApprovalBoard } from '../shared/OrderApprovalBoard';
 import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
 import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save } from 'lucide-react';
+
+const XlsxImageImportModal = lazy(() =>
+  import('./XlsxImageImportModal').then(m => ({ default: m.XlsxImageImportModal }))
+);
 
 interface AdminDashboardProps {
   currentUser: UserProfile;
@@ -188,16 +192,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [userRole, setUserRole] = useState<'admin' | 'manager' | 'dealer' | 'accountant' | 'packager'>('dealer');
   const [userBranch, setUserBranch] = useState('F1');
 
-  const filteredProducts = products.filter(p => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.sku.toLowerCase().includes(search.toLowerCase()) ||
-      p.category.toLowerCase().includes(search.toLowerCase()) ||
-      (p.compatible_models || []).some(m => m.toLowerCase().includes(search.toLowerCase()));
-    const matchesModel =
-      modelFilter === 'ALL' || (p.compatible_models || ['Universal']).includes(modelFilter);
-    return matchesSearch && matchesModel;
-  });
+  const deferredSearch = useDeferredValue(search);
+  const [visibleLimit, setVisibleLimit] = useState(40);
+
+  useEffect(() => {
+    setVisibleLimit(40);
+  }, [deferredSearch, modelFilter]);
+
+  const filteredProducts = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return products.filter(p => {
+      const matchesSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.compatible_models || []).some(m => m.toLowerCase().includes(q));
+      const matchesModel =
+        modelFilter === 'ALL' || (p.compatible_models || ['Universal']).includes(modelFilter);
+      return matchesSearch && matchesModel;
+    });
+  }, [products, deferredSearch, modelFilter]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
+  );
+
+  const productById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of products) map.set(p.id, p);
+    return map;
+  }, [products]);
+
+  const priceHistory = useMemo(
+    () => (subTab === 'audit' ? localDB.getPriceHistory() : []),
+    [subTab, products]
+  );
 
   const handleSingleImageUpload = async (file: File, sku: string, onUrl: (url: string) => void) => {
     const dataUrl = await compressImageBlobToDataUrl(file, 320, 0.8);
@@ -623,15 +654,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredProducts.map(p => {
+                {visibleProducts.map(p => {
                   const pricing = getProductPricing(p);
                   return (
-                  <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                  <tr key={p.id} className="cv-row hover:bg-slate-50/80 transition-colors">
                     <td className="p-3.5">
                       <img
                         src={p.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
                         alt={p.name}
-                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-sm"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-sm bg-slate-100"
                       />
                     </td>
                     <td className="p-3.5 font-mono font-bold text-indigo-600">{p.sku}</td>
@@ -711,6 +744,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </tbody>
             </table>
           </div>
+          {filteredProducts.length > visibleLimit && (
+            <div className="p-4 border-t border-slate-100 flex items-center justify-between bg-slate-50/60 text-xs">
+              <span className="text-slate-500">
+                Showing {visibleProducts.length} of {filteredProducts.length} parts
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(prev => prev + 40)}
+                className="px-4 py-2 bg-white hover:bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200 rounded-xl shadow-xs transition-colors"
+              >
+                Load More (+40)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -789,11 +836,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
           <p className="text-xs text-slate-500 mb-6">Every price edit made by administrators is logged automatically via PostgreSQL triggers.</p>
 
           <div className="space-y-3">
-            {localDB.getPriceHistory().length === 0 ? (
+            {priceHistory.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-8">No price changes logged yet. Try editing a product base price!</p>
             ) : (
-              localDB.getPriceHistory().map(h => {
-                const prod = products.find(p => p.id === h.product_id);
+              priceHistory.map(h => {
+                const prod = productById.get(h.product_id);
                 return (
                   <div key={h.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between text-xs">
                     <div>
@@ -1405,11 +1452,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
 
       {/* XLSX EMBEDDED IMAGE EXTRACTOR MODAL */}
       {showXlsxImportModal && (
-        <XlsxImageImportModal
-          products={products}
-          onClose={() => setShowXlsxImportModal(false)}
-          onApplyImages={handleApplySheetImages}
-        />
+        <Suspense fallback={null}>
+          <XlsxImageImportModal
+            products={products}
+            onClose={() => setShowXlsxImportModal(false)}
+            onApplyImages={handleApplySheetImages}
+          />
+        </Suspense>
       )}
 
     </div>

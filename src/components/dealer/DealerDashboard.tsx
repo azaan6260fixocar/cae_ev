@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { localDB } from '../../lib/supabase';
 import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
 import {
@@ -38,9 +38,11 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
   const [branches] = useState(localDB.getBranches());
   const branch = branches.find(b => b.code === currentUser.branch_code) || branches[0]; // default Kamour F1
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedModel, setSelectedModel] = useState<string>('ALL');
   const [includeUniversal, setIncludeUniversal] = useState<boolean>(true);
+  const [visibleLimit, setVisibleLimit] = useState<number>(36);
   const [cart, setCart] = useState<{ product: Product; qty: number }[]>([]);
   const [deliveryLocation, setDeliveryLocation] = useState('');
   const [enquiryNotes, setEnquiryNotes] = useState('');
@@ -188,25 +190,32 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
     setTimeout(() => setNotification(null), 6000);
   };
 
+  // Reset progressive render window when filters change
+  useEffect(() => {
+    setVisibleLimit(36);
+  }, [deferredSearch, selectedCategory, selectedModel, includeUniversal]);
+
   // All unique categories with counts (after EV model & search filter)
   const modelAndSearchFiltered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
     return products.filter(p => {
       const models =
         p.compatible_models && p.compatible_models.length > 0
           ? p.compatible_models
           : ['Universal'];
       const matchesSearch =
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.sku.toLowerCase().includes(search.toLowerCase()) ||
-        p.category.toLowerCase().includes(search.toLowerCase()) ||
-        models.some(m => m.toLowerCase().includes(search.toLowerCase()));
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        models.some(m => m.toLowerCase().includes(q));
 
       if (!matchesSearch) return false;
       if (selectedModel === 'ALL') return true;
       if (selectedModel === 'Universal') return models.includes('Universal');
       return models.includes(selectedModel) || (includeUniversal && models.includes('Universal'));
     });
-  }, [products, search, selectedModel, includeUniversal]);
+  }, [products, deferredSearch, selectedModel, includeUniversal]);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -222,16 +231,22 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
     return modelAndSearchFiltered.filter(p => (p.category || 'General EV Parts') === selectedCategory);
   }, [modelAndSearchFiltered, selectedCategory]);
 
+  // Slice visible products before grouping to keep mobile DOM & image decode memory low
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
+  );
+
   // Group displayed products by Category for clean category-wise browsing
   const groupedByCategory = useMemo(() => {
     const map = new Map<string, Product[]>();
-    for (const p of filteredProducts) {
+    for (const p of visibleProducts) {
       const cat = p.category || 'General EV Parts';
       if (!map.has(cat)) map.set(cat, []);
       map.get(cat)!.push(p);
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filteredProducts]);
+  }, [visibleProducts]);
 
   const renderOrderStageBadge = (status: Order['status']) => {
     switch (status) {
@@ -487,7 +502,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                     return (
                       <div
                         key={p.id}
-                        className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition-all group"
+                        className="cv-auto bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition-all group"
                       >
                         <div>
                           <div className="relative h-40 mb-3 rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
@@ -497,6 +512,8 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                                 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=400&q=80'
                               }
                               alt={p.name}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             <span className="absolute top-2 left-2 font-mono text-[10px] font-bold px-2 py-0.5 bg-slate-900/80 backdrop-blur-md text-white rounded-md">
@@ -589,6 +606,20 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                 </div>
               </section>
             ))
+          )}
+
+          {filteredProducts.length > visibleLimit && (
+            <div className="flex flex-col items-center justify-center py-4 space-y-2">
+              <p className="text-xs text-slate-500">
+                Showing {visibleProducts.length} of {filteredProducts.length} parts
+              </p>
+              <button
+                onClick={() => setVisibleLimit(prev => prev + 36)}
+                className="px-6 py-2.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold shadow-sm transition-all"
+              >
+                Load More Parts (+{Math.min(36, filteredProducts.length - visibleLimit)})
+              </button>
+            </div>
           )}
         </div>
       )}

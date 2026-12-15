@@ -338,7 +338,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
     }
   }
 
-  localStorage.setItem('cae_products', JSON.stringify(merged));
+  localDB.setProducts(merged);
   return merged;
 }
 
@@ -355,7 +355,7 @@ export async function pullEvModelsFromSupabase(): Promise<EvModel[] | null> {
 
   if (error || !data || data.length === 0) return null;
 
-  localStorage.setItem('cae_ev_models', JSON.stringify(data));
+  localDB.setEvModels(data as EvModel[]);
   return data as EvModel[];
 }
 

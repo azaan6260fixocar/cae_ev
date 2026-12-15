@@ -1,1 +1,29 @@
 @import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Native safe-area padding for iOS notch / Dynamic Island and Android gesture bar */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* GPU & memory virtualization for long product grids and catalog rows */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}

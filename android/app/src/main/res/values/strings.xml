@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CAE EV Parts</string>
+    <string name="title_activity_main">CAE EV Parts</string>
+    <string name="package_name">com.cae.evparts</string>
+    <string name="custom_url_scheme">com.cae.evparts</string>
+</resources>

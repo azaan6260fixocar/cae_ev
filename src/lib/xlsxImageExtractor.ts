@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import { Product } from '../types';
 
 export interface ExtractedSheetImage {
@@ -207,6 +206,7 @@ function matchProductForRow(rowTexts: string[], products: Product[]): { productI
  * each image to its row's text & matching catalog product.
  */
 export async function extractImagesFromXlsx(file: File, products: Product[]): Promise<WorkbookExtractionResult> {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(file);
 
   // 1. Parse Shared Strings

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { UserProfile } from '../types';
 import { localDB } from '../lib/supabase';
 import { Shield, Zap, Wrench, DollarSign, Package, Users, LogOut, Building2, ChevronDown, CheckCircle2, ShoppingCart, FileText, BarChart3, Settings } from 'lucide-react';
@@ -6,14 +6,16 @@ import { Shield, Zap, Wrench, DollarSign, Package, Users, LogOut, Building2, Che
 interface RoleLayoutProps {
   user: UserProfile;
   onLogout: () => void;
+  onSwitchUser?: (user: UserProfile) => void;
   activeTab: string;
   setActiveTab: (tab: string) => void;
   children: React.ReactNode;
 }
 
-export const RoleLayout: React.FC<RoleLayoutProps> = ({ user, onLogout, activeTab, setActiveTab, children }) => {
+export const RoleLayout: React.FC<RoleLayoutProps> = ({ user, onLogout, onSwitchUser, activeTab, setActiveTab, children }) => {
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const branches = localDB.getBranches();
+  const branches = useMemo(() => localDB.getBranches(), []);
+  const demoUsers = useMemo(() => localDB.getUsers(), []);
   const currentBranch = branches.find(b => b.code === user.branch_code) || branches[7]; // default Office HQ
 
   const roleNavItems: Record<string, { id: string; label: string; icon: any }[]> = {
@@ -53,14 +55,19 @@ export const RoleLayout: React.FC<RoleLayoutProps> = ({ user, onLogout, activeTa
   const navItems = roleNavItems[user.role] || roleNavItems.staff;
 
   const handleRoleSwitch = (newRoleUser: UserProfile) => {
-    localDB.setCurrentUser(newRoleUser);
-    window.location.reload();
+    setShowUserMenu(false);
+    if (onSwitchUser) {
+      onSwitchUser(newRoleUser);
+    } else {
+      localDB.setCurrentUser(newRoleUser);
+      window.location.reload();
+    }
   };
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
       {/* Top Navigation Bar */}
-      <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-40 shadow-md">
+      <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-40 shadow-md pt-safe">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
           
           {/* Logo & Role Badge */}
@@ -130,7 +137,7 @@ export const RoleLayout: React.FC<RoleLayoutProps> = ({ user, onLogout, activeTa
                 <div className="px-3 py-2 border-b border-slate-800">
                   <p className="text-[10px] uppercase font-bold text-slate-400 px-2 mb-1">Quick Switch Demo Role</p>
                   <div className="space-y-1">
-                    {localDB.getUsers().map(u => (
+                    {demoUsers.map(u => (
                       <button
                         key={u.id}
                         onClick={() => handleRoleSwitch(u)}
@@ -187,8 +194,8 @@ export const RoleLayout: React.FC<RoleLayoutProps> = ({ user, onLogout, activeTa
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-4 px-6 text-center text-xs text-slate-500">
-        <p>CAE EV Parts & Branch Distribution Management System • Checkpoint 1–4 Vercel Architecture</p>
+      <footer className="bg-white border-t border-slate-200 py-4 px-6 pb-safe text-center text-xs text-slate-500">
+        <p>CAE EV Parts &amp; Branch Distribution Management System</p>
       </footer>
     </div>
   );

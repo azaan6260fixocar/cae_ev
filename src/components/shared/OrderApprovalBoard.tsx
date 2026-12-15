@@ -51,9 +51,9 @@ export const OrderApprovalBoard: React.FC<OrderApprovalBoardProps> = ({
   const [payMode, setPayMode] = useState<PaymentLedger['payment_mode']>('upi');
   const [payRef, setPayRef] = useState('');
 
-  const products = localDB.getProducts();
-  const users = localDB.getUsers();
-  const branches = localDB.getBranches();
+  const products = useMemo(() => localDB.getProducts(), []);
+  const users = useMemo(() => localDB.getUsers(), []);
+  const branches = useMemo(() => localDB.getBranches(), []);
 
   const counts = useMemo(
     () => ({

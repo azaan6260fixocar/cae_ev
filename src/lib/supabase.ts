@@ -13,28 +13,65 @@ export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
-// Local storage storage helper for Demo Mode & robust offline-first operation
+// Local storage helper with in-memory cache for fast reads & low GC pressure
 class LocalStorageDB {
+  private cache = new Map<string, unknown>();
+  private normalizedProductsCache: Product[] | null = null;
+
   private getStorage<T>(key: string, fallback: T): T {
+    if (this.cache.has(key)) {
+      return this.cache.get(key) as T;
+    }
     const item = localStorage.getItem(`cae_${key}`);
     if (!item) {
-      localStorage.setItem(`cae_${key}`, JSON.stringify(fallback));
+      this.setStorage(key, fallback);
       return fallback;
     }
     try {
-      return JSON.parse(item);
+      const parsed = JSON.parse(item) as T;
+      this.cache.set(key, parsed);
+      return parsed;
     } catch {
+      this.cache.set(key, fallback);
       return fallback;
     }
   }
 
   private setStorage<T>(key: string, data: T): void {
-    localStorage.setItem(`cae_${key}`, JSON.stringify(data));
+    this.cache.set(key, data);
+    if (key === 'products') {
+      this.normalizedProductsCache = null;
+    }
+    try {
+      localStorage.setItem(`cae_${key}`, JSON.stringify(data));
+    } catch {
+      // Handle QuotaExceededError gracefully (e.g. mobile WebView storage limit)
+      // Keep data available in memory cache for the active session
+    }
   }
 
-  getCurrentUser(): UserProfile {
-    const defaultUser = INITIAL_USERS[0]; // Admin by default
-    return this.getStorage<UserProfile>('current_user', defaultUser);
+  clearCurrentUser(): void {
+    this.cache.delete('current_user');
+    localStorage.removeItem('cae_current_user');
+  }
+
+  getCurrentUser(): UserProfile | null {
+    if (this.cache.has('current_user')) {
+      return this.cache.get('current_user') as UserProfile | null;
+    }
+    const item = localStorage.getItem('cae_current_user');
+    if (!item) {
+      const defaultUser = INITIAL_USERS[0]; // Admin by default
+      this.setStorage('current_user', defaultUser);
+      return defaultUser;
+    }
+    try {
+      const parsed = JSON.parse(item) as UserProfile;
+      this.cache.set('current_user', parsed);
+      return parsed;
+    } catch {
+      return INITIAL_USERS[0];
+    }
   }
 
   setCurrentUser(user: UserProfile): void {
@@ -82,6 +119,10 @@ class LocalStorageDB {
     return models;
   }
 
+  setEvModels(models: EvModel[]): void {
+    this.setStorage('ev_models', models);
+  }
+
   getOrderSettings(): OrderSettings {
     return this.getStorage<OrderSettings>('order_settings', { min_order_amount: 2000 });
   }
@@ -93,8 +134,11 @@ class LocalStorageDB {
   }
 
   getProducts(): Product[] {
+    if (this.normalizedProductsCache) {
+      return this.normalizedProductsCache;
+    }
     const list = this.getStorage<Product[]>('products', INITIAL_PRODUCTS);
-    return list.map(p => {
+    const normalized = list.map(p => {
       const pricing = getProductPricing(p);
       return {
         ...p,
@@ -109,6 +153,12 @@ class LocalStorageDB {
             : inferCompatibleModels(p.name),
       };
     });
+    this.normalizedProductsCache = normalized;
+    return normalized;
+  }
+
+  setProducts(products: Product[]): void {
+    this.setStorage('products', products);
   }
 
   saveProduct(product: Product): void {
@@ -127,7 +177,7 @@ class LocalStorageDB {
           new_gst_percent: product.gst_percent,
           old_margin: old.default_margin_amount,
           new_margin: product.default_margin_amount,
-          changed_by: this.getCurrentUser().id,
+          changed_by: this.getCurrentUser()?.id,
           changed_at: new Date().toISOString()
         });
       }
@@ -135,7 +185,7 @@ class LocalStorageDB {
     } else {
       products.push({ ...product, id: 'p_' + Date.now(), created_at: new Date().toISOString() });
     }
-    this.setStorage('products', products);
+    this.setStorage('products', [...products]);
   }
 
   deleteProduct(id: string): void {
