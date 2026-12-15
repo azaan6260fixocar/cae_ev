@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { INITIAL_BRANCHES, INITIAL_EV_MODELS, INITIAL_PRODUCTS, INITIAL_USERS, inferCompatibleModels } from '../data/seedData';
-import { Branch, EvModel, Order, OrderItem, PaymentLedger, Product, ProductPriceHistory, UserProfile } from '../types';
+import { Branch, EvModel, Order, OrderItem, OrderSettings, PaymentLedger, Product, ProductPriceHistory, UserProfile } from '../types';
 
 const env = import.meta.env as Record<string, string | undefined>;
 const supabaseUrl = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -81,10 +81,21 @@ class LocalStorageDB {
     return models;
   }
 
+  getOrderSettings(): OrderSettings {
+    return this.getStorage<OrderSettings>('order_settings', { min_order_amount: 2000 });
+  }
+
+  saveOrderSettings(settings: OrderSettings): OrderSettings {
+    const clean = { min_order_amount: Math.max(0, Number(settings.min_order_amount) || 0) };
+    this.setStorage('order_settings', clean);
+    return clean;
+  }
+
   getProducts(): Product[] {
     const list = this.getStorage<Product[]>('products', INITIAL_PRODUCTS);
     return list.map(p => ({
       ...p,
+      min_order_qty: Math.max(1, Number(p.min_order_qty) || 1),
       compatible_models:
         p.compatible_models && p.compatible_models.length > 0
           ? p.compatible_models
@@ -146,6 +157,7 @@ class LocalStorageDB {
           base_price: prev.base_price,
           gst_percent: prev.gst_percent,
           default_margin_amount: prev.default_margin_amount,
+          min_order_qty: Math.max(1, Number(prev.min_order_qty) || 1),
           compatible_models:
             prev.compatible_models && prev.compatible_models.length > 0
               ? prev.compatible_models

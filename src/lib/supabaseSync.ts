@@ -1,6 +1,6 @@
 import { supabase, localDB } from './supabase';
 import { inferCompatibleModels } from '../data/seedData';
-import { EvModel, Product } from '../types';
+import { EvModel, Order, OrderSettings, OrderStatus, PaymentLedger, Product } from '../types';
 
 export interface SupabaseAuthStatus {
   configured: boolean;
@@ -138,6 +138,7 @@ export async function uploadSingleProductToSupabase(
           product.compatible_models && product.compatible_models.length > 0
             ? product.compatible_models
             : inferCompatibleModels(product.name),
+        min_order_qty: Math.max(1, Number(product.min_order_qty) || 1),
         base_price: product.base_price,
         gst_percent: product.gst_percent,
         default_margin_amount: product.default_margin_amount,
@@ -257,6 +258,7 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
       Array.isArray(row.compatible_models) && row.compatible_models.length > 0
         ? row.compatible_models
         : inferCompatibleModels(row.name),
+    min_order_qty: Math.max(1, Number(row.min_order_qty) || 1),
     image_url: row.image_url || undefined,
     base_price: Number(row.base_price) || 0,
     gst_percent: Number(row.gst_percent) || 18,
@@ -322,4 +324,165 @@ export async function saveEvModelToSupabase(model: EvModel): Promise<{ error?: s
     );
 
   return error ? { error: error.message } : {};
+}
+
+export async function pullOrderSettingsFromSupabase(): Promise<OrderSettings | null> {
+  if (!supabase) return null;
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return null;
+
+  const { data, error } = await supabase
+    .from('app_settings')
+    .select('min_order_amount')
+    .eq('id', 'default')
+    .maybeSingle();
+
+  if (error || !data) return null;
+  const settings: OrderSettings = {
+    min_order_amount: Math.max(0, Number(data.min_order_amount) || 0),
+  };
+  localDB.saveOrderSettings(settings);
+  return settings;
+}
+
+export async function saveOrderSettingsToSupabase(settings: OrderSettings): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const { error } = await supabase
+    .from('app_settings')
+    .upsert(
+      {
+        id: 'default',
+        min_order_amount: Math.max(0, Number(settings.min_order_amount) || 0),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+
+  return error ? { error: error.message } : {};
+}
+
+export async function createOrderInSupabase(order: Order): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const { data: insertedOrder, error: orderErr } = await supabase
+    .from('orders')
+    .insert({
+      order_number: order.order_number,
+      dealer_id: sessionData.session.user.id,
+      branch_code: order.branch_code,
+      status: order.status,
+      payment_status: order.payment_status,
+      subtotal_base: order.subtotal_base,
+      total_gst: order.total_gst,
+      total_transport: order.total_transport,
+      grand_total: order.grand_total,
+      amount_paid: order.amount_paid,
+      notes: order.notes || null,
+    })
+    .select('id')
+    .single();
+
+  if (orderErr || !insertedOrder) {
+    return { error: orderErr?.message || 'Failed to save order in Supabase' };
+  }
+
+  if (order.items && order.items.length > 0) {
+    // Resolve real Supabase product UUIDs by SKU if local product IDs aren't UUIDs
+    const localProducts = localDB.getProducts();
+    const skus = order.items
+      .map(it => localProducts.find(p => p.id === it.product_id)?.sku)
+      .filter(Boolean) as string[];
+
+    const { data: dbProds } = await supabase
+      .from('products')
+      .select('id, sku')
+      .in('sku', skus);
+
+    const skuToUuid = new Map((dbProds || []).map((r: any) => [r.sku.toLowerCase(), r.id]));
+
+    const rows = order.items
+      .map(it => {
+        const localProd = localProducts.find(p => p.id === it.product_id);
+        const resolvedId = localProd ? skuToUuid.get(localProd.sku.toLowerCase()) || it.product_id : it.product_id;
+        return {
+          order_id: insertedOrder.id,
+          product_id: resolvedId,
+          qty: it.qty,
+          unit_base_price: it.unit_base_price,
+          gst_percent: it.gst_percent,
+          unit_final_rate: it.unit_final_rate,
+          line_total: it.line_total,
+        };
+      })
+      .filter(r => /^[0-9a-f-]{36}$/i.test(r.product_id));
+
+    if (rows.length > 0) {
+      await supabase.from('order_items').insert(rows);
+    }
+  }
+
+  return {};
+}
+
+export async function updateOrderStatusInSupabase(
+  orderNumber: string,
+  status: OrderStatus,
+  approvedById?: string
+): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const payload: Record<string, any> = { status };
+  if (status === 'approved' && approvedById && /^[0-9a-f-]{36}$/i.test(approvedById)) {
+    payload.approved_by = approvedById;
+  } else if (status === 'approved') {
+    payload.approved_by = sessionData.session.user.id;
+  }
+
+  const { error } = await supabase
+    .from('orders')
+    .update(payload)
+    .eq('order_number', orderNumber);
+
+  return error ? { error: error.message } : {};
+}
+
+export async function confirmOrderPaymentInSupabase(
+  order: Order,
+  amountReceived: number,
+  paymentMode: PaymentLedger['payment_mode'],
+  reference?: string
+): Promise<{ error?: string }> {
+  if (!supabase) return {};
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (!sessionData.session) return {};
+
+  const { error: updErr } = await supabase
+    .from('orders')
+    .update({
+      amount_paid: order.amount_paid,
+      payment_status: order.payment_status,
+      payment_confirmed_by: sessionData.session.user.id,
+      payment_confirmed_at: order.payment_confirmed_at || new Date().toISOString(),
+      payment_reference: reference || order.payment_reference || null,
+    })
+    .eq('order_number', order.order_number);
+
+  if (updErr) return { error: updErr.message };
+
+  await supabase.from('payment_ledgers').insert({
+    branch_code: order.branch_code,
+    amount: amountReceived,
+    payment_mode: paymentMode,
+    notes: `Payment confirmed for ${order.order_number}${reference ? ` (Ref: ${reference})` : ''}`,
+    recorded_by: sessionData.session.user.id,
+  });
+
+  return {};
 }

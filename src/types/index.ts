@@ -24,6 +24,10 @@ export interface EvModel {
   is_active: boolean;
 }
 
+export interface OrderSettings {
+  min_order_amount: number;
+}
+
 export interface Product {
   id: string;
   serial_no: string;
@@ -31,6 +35,7 @@ export interface Product {
   name: string;
   category: string;
   compatible_models?: string[];
+  min_order_qty?: number;
   image_url?: string;
   base_price: number;
   gst_percent: number; // 0, 5, 12, 18, 28
@@ -91,6 +96,10 @@ export interface Order {
   amount_paid: number;
   packed_by?: string;
   approved_by?: string;
+  payment_confirmed_by?: string;
+  payment_confirmed_at?: string;
+  payment_reference?: string;
+  notes?: string;
   created_at: string;
   dealer?: UserProfile;
   items?: OrderItem[];

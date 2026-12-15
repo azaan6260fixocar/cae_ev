@@ -5,22 +5,31 @@ import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
 import {
   getSupabaseAdminStatus,
   pullEvModelsFromSupabase,
+  pullOrderSettingsFromSupabase,
   pullProductsFromSupabase,
   saveEvModelToSupabase,
+  saveOrderSettingsToSupabase,
   SupabaseAuthStatus,
   syncLocalImagesToSupabase,
 } from '../../lib/supabaseSync';
 import { XlsxImageImportModal, ImageSyncSummary } from './XlsxImageImportModal';
-import { EvModel, Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X } from 'lucide-react';
+import { OrderApprovalBoard } from '../shared/OrderApprovalBoard';
+import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save } from 'lucide-react';
 
 interface AdminDashboardProps {
   currentUser: UserProfile;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) => {
-  const [subTab, setSubTab] = useState<'catalog' | 'employees' | 'audit'>('catalog');
+  const [subTab, setSubTab] = useState<'catalog' | 'orders' | 'employees' | 'audit'>('catalog');
   const [products, setProducts] = useState<Product[]>(localDB.getProducts());
+  const [orders, setOrders] = useState<Order[]>(localDB.getOrders());
+  const [orderSettings, setOrderSettings] = useState<OrderSettings>(localDB.getOrderSettings());
+  const [minOrderAmountInput, setMinOrderAmountInput] = useState<string>(
+    String(localDB.getOrderSettings().min_order_amount)
+  );
+  const [savingOrderSettings, setSavingOrderSettings] = useState(false);
   const [evModels, setEvModels] = useState<EvModel[]>(localDB.getEvModels());
   const [users, setUsers] = useState<UserProfile[]>(localDB.getUsers());
   const [search, setSearch] = useState('');
@@ -42,6 +51,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     [products]
   );
 
+  const pendingPoCount = useMemo(
+    () => orders.filter(o => o.status === 'pending').length,
+    [orders]
+  );
+
   // Hydrate all 206 products from CSV and pull latest from Supabase if authenticated
   useEffect(() => {
     getSupabaseAdminStatus().then(setSupabaseStatus);
@@ -59,15 +73,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         }
       }
 
-      const [remoteMerged, remoteModels] = await Promise.all([
+      const [remoteMerged, remoteModels, remoteSettings] = await Promise.all([
         pullProductsFromSupabase(),
         pullEvModelsFromSupabase(),
+        pullOrderSettingsFromSupabase(),
       ]);
       if (remoteMerged) {
         setProducts([...remoteMerged]);
       }
       if (remoteModels) {
         setEvModels([...remoteModels]);
+      }
+      if (remoteSettings) {
+        setOrderSettings(remoteSettings);
+        setMinOrderAmountInput(String(remoteSettings.min_order_amount));
       }
     };
 
@@ -81,8 +100,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [newBasePrice, setNewBasePrice] = useState('500');
   const [newGst, setNewGst] = useState('18');
   const [newMargin, setNewMargin] = useState('50');
+  const [newMinOrderQty, setNewMinOrderQty] = useState('1');
   const [newImageUrl, setNewImageUrl] = useState('');
   const [newCompatibleModels, setNewCompatibleModels] = useState<string[]>(['Universal']);
+
+  const handleSaveMinOrderAmount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Math.max(0, Number(minOrderAmountInput) || 0);
+    setSavingOrderSettings(true);
+    try {
+      const next: OrderSettings = { min_order_amount: parsed };
+      localDB.saveOrderSettings(next);
+      setOrderSettings(next);
+      setMinOrderAmountInput(String(parsed));
+      await saveOrderSettingsToSupabase(next);
+      setNotification({
+        type: 'success',
+        text: `Minimum Purchase Order Amount updated to ₹${parsed.toLocaleString('en-IN')}.`,
+      });
+      setTimeout(() => setNotification(null), 3500);
+    } finally {
+      setSavingOrderSettings(false);
+    }
+  };
 
   const toggleModelSelection = (current: string[], code: string): string[] => {
     const exists = current.includes(code);
@@ -155,23 +195,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingProduct) {
-      localDB.saveProduct(editingProduct);
+      const normalizedProduct: Product = {
+        ...editingProduct,
+        min_order_qty: Math.max(1, Math.floor(Number(editingProduct.min_order_qty) || 1)),
+      };
+      localDB.saveProduct(normalizedProduct);
       if (supabase) {
         try {
           await supabase
             .from('products')
             .upsert(
               {
-                serial_no: editingProduct.serial_no,
-                sku: editingProduct.sku,
-                name: editingProduct.name,
-                category: editingProduct.category,
-                compatible_models: editingProduct.compatible_models || ['Universal'],
-                base_price: editingProduct.base_price,
-                gst_percent: editingProduct.gst_percent,
-                default_margin_amount: editingProduct.default_margin_amount,
-                image_url: editingProduct.image_url || null,
-                is_active: editingProduct.is_active,
+                serial_no: normalizedProduct.serial_no,
+                sku: normalizedProduct.sku,
+                name: normalizedProduct.name,
+                category: normalizedProduct.category,
+                compatible_models: normalizedProduct.compatible_models || ['Universal'],
+                base_price: normalizedProduct.base_price,
+                gst_percent: normalizedProduct.gst_percent,
+                default_margin_amount: normalizedProduct.default_margin_amount,
+                min_order_qty: normalizedProduct.min_order_qty,
+                image_url: normalizedProduct.image_url || null,
+                is_active: normalizedProduct.is_active,
                 updated_at: new Date().toISOString(),
               },
               { onConflict: 'sku' }
@@ -181,7 +226,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         }
       }
       setEditingProduct(null);
-      setNotification({ type: 'success', text: 'Product, pricing, EV models & image updated successfully.' });
+      setNotification({ type: 'success', text: 'Product, pricing, MOQ, EV models & image updated successfully.' });
     } else {
       const prod: Product = {
         id: 'p_' + Date.now(),
@@ -194,6 +239,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         base_price: parseFloat(newBasePrice) || 0,
         gst_percent: parseFloat(newGst) || 18,
         default_margin_amount: parseFloat(newMargin) || 0,
+        min_order_qty: Math.max(1, parseInt(newMinOrderQty, 10) || 1),
         is_active: true
       };
       localDB.saveProduct(prod);
@@ -210,6 +256,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               base_price: prod.base_price,
               gst_percent: prod.gst_percent,
               default_margin_amount: prod.default_margin_amount,
+              min_order_qty: prod.min_order_qty,
               is_active: prod.is_active,
             },
             { onConflict: 'sku' }
@@ -221,6 +268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
+      setNewMinOrderQty('1');
       setNewImageUrl('');
       setNewCompatibleModels(['Universal']);
       setNotification({ type: 'success', text: 'New product added to catalog.' });
@@ -357,12 +405,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
           <p className="text-xs text-slate-500 mt-1">Manage base prices, GST rates, branch markups, and secure role permissions.</p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setSubTab('catalog')}
             className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${subTab === 'catalog' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
             Product Catalog ({products.length})
+          </button>
+          <button
+            onClick={() => {
+              setOrders([...localDB.getOrders()]);
+              setSubTab('orders');
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${subTab === 'orders' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            <span>PO Requests & Orders ({orders.length})</span>
+            {pendingPoCount > 0 && (
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${subTab === 'orders' ? 'bg-white text-indigo-700' : 'bg-amber-500 text-white'}`}>
+                {pendingPoCount}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setSubTab('employees')}
@@ -437,6 +500,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </button>
             </div>
           )}
+          {/* Global Minimum Order Amount Rule Bar */}
+          <form
+            onSubmit={handleSaveMinOrderAmount}
+            className="px-4 py-3 bg-indigo-50/70 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-start sm:items-center space-x-2 text-indigo-950">
+              <IndianRupee className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5 sm:mt-0" />
+              <div>
+                <span className="font-bold">Minimum Purchase Order Amount:</span>{' '}
+                <span className="text-indigo-700">
+                  Dealers & buyers must reach at least{' '}
+                  <strong>₹{orderSettings.min_order_amount.toLocaleString('en-IN')}</strong> (and each item&apos;s Min Qty) to submit a Purchase Order Request.
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center space-x-2 shrink-0">
+              <div className="relative">
+                <span className="absolute left-3 top-2 text-slate-400 font-bold">₹</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="100"
+                  value={minOrderAmountInput}
+                  onChange={e => setMinOrderAmountInput(e.target.value)}
+                  className="w-32 pl-7 pr-3 py-1.5 bg-white border border-indigo-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingOrderSettings}
+                className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold rounded-xl shadow-sm transition-all"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingOrderSettings ? 'Saving...' : 'Update Min Amount'}</span>
+              </button>
+            </div>
+          </form>
+
           <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3">
             <div className="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
               <div className="relative w-full sm:w-72">
@@ -499,6 +600,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <th className="p-3.5 text-right">Base Price (₹)</th>
                   <th className="p-3.5 text-right">GST %</th>
                   <th className="p-3.5 text-right">Margin (₹)</th>
+                  <th className="p-3.5 text-center">Min Qty</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -534,6 +636,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     <td className="p-3.5 text-right font-semibold text-slate-900">₹{p.base_price.toFixed(2)}</td>
                     <td className="p-3.5 text-right text-slate-600">{p.gst_percent}%</td>
                     <td className="p-3.5 text-right text-emerald-600 font-medium">₹{p.default_margin_amount.toFixed(2)}</td>
+                    <td className="p-3.5 text-center">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          (p.min_order_qty || 1) > 1
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {p.min_order_qty || 1} {(p.min_order_qty || 1) === 1 ? 'pc' : 'pcs'}
+                      </span>
+                    </td>
                     <td className="p-3.5 text-right space-x-2">
                       <button
                         onClick={() => setEditingProduct(p)}
@@ -558,6 +671,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
             </table>
           </div>
         </div>
+      )}
+
+      {/* PO REQUESTS & ORDERS SUB-TAB */}
+      {subTab === 'orders' && (
+        <OrderApprovalBoard
+          currentUser={currentUser}
+          orders={orders}
+          onOrdersChange={setOrders}
+          onNotify={msg => {
+            setNotification({ type: 'success', text: msg });
+            setTimeout(() => setNotification(null), 4000);
+          }}
+        />
       )}
 
       {/* EMPLOYEES SUB-TAB */}
@@ -649,9 +775,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       {/* EDIT PRODUCT MODAL */}
       {editingProduct && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
             <h3 className="text-lg font-bold text-slate-900 mb-1">Edit Product & Pricing</h3>
-            <p className="text-xs text-slate-500 mb-4">Updating base price immediately updates rates across all branches.</p>
+            <p className="text-xs text-slate-500 mb-4">Updating base price or MOQ immediately updates catalog rules across all branches.</p>
             
             <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
               <div>
@@ -689,15 +815,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Default Margin Amount (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={editingProduct.default_margin_amount}
-                  onChange={e => setEditingProduct({ ...editingProduct, default_margin_amount: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Default Margin Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.default_margin_amount}
+                    onChange={e => setEditingProduct({ ...editingProduct, default_margin_amount: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Min Order Qty (MOQ)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={editingProduct.min_order_qty || 1}
+                    onChange={e =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        min_order_qty: Math.max(1, parseInt(e.target.value, 10) || 1),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
               </div>
 
               <div>
@@ -882,7 +1026,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       {/* ADD PRODUCT MODAL */}
       {showAddProductModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
             <h3 className="text-lg font-bold text-slate-900 mb-1">Add New Spare Part</h3>
             <p className="text-xs text-slate-500 mb-4">Add to 206-item master catalog.</p>
 
@@ -926,7 +1070,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Base Price (₹)</label>
                   <input
@@ -955,6 +1099,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     step="0.01"
                     value={newMargin}
                     onChange={e => setNewMargin(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Min Order Qty (MOQ)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={newMinOrderQty}
+                    onChange={e => setNewMinOrderQty(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
