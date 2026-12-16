@@ -1,6 +1,10 @@
 import React, { Suspense, lazy, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { localDB, supabase } from '../../lib/supabase';
-import { fetchFullCsvCatalog } from '../../lib/csvCatalogLoader';
+import {
+  ELYF_CATEGORIES,
+  fetchFullCsvCatalog,
+  fetchLiveElyfCatalog,
+} from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
 import {
   getSupabaseAdminStatus,
@@ -17,7 +21,7 @@ import { calculateProductPricing, getProductPricing } from '../../lib/pricing';
 import type { ImageSyncSummary } from './XlsxImageImportModal';
 import { OrderApprovalBoard } from '../shared/OrderApprovalBoard';
 import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save, RefreshCw } from 'lucide-react';
 
 const XlsxImageImportModal = lazy(() =>
   import('./XlsxImageImportModal').then(m => ({ default: m.XlsxImageImportModal }))
@@ -39,6 +43,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [evModels, setEvModels] = useState<EvModel[]>(localDB.getEvModels());
   const [users, setUsers] = useState<UserProfile[]>(localDB.getUsers());
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [modelFilter, setModelFilter] = useState<string>('ALL');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
@@ -50,7 +55,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [notification, setNotification] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseAuthStatus | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [syncingElyf, setSyncingElyf] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
+
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>(ELYF_CATEGORIES);
+    for (const p of products) {
+      if (p.category) set.add(p.category);
+    }
+    return Array.from(set);
+  }, [products]);
 
   const pendingLocalImagesCount = useMemo(
     () => products.filter(p => p.image_url?.startsWith('data:image/')).length,
@@ -62,16 +76,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     [orders]
   );
 
-  // Hydrate all 206 products from CSV and pull latest from Supabase if authenticated
+  // Hydrate all 998 ELYF Store products & 29 categories and pull latest from Supabase if authenticated
   useEffect(() => {
     getSupabaseAdminStatus().then(setSupabaseStatus);
 
     const initCatalog = async () => {
-      if (localDB.getProducts().length < 30) {
+      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v1'));
+      if (!alreadyElyfSynced || localDB.getProducts().length < 500) {
         try {
-          const csvProducts = await fetchFullCsvCatalog();
-          if (csvProducts.length > 0) {
-            const merged = localDB.mergeCatalogProducts(csvProducts);
+          const catalogProducts = await fetchFullCsvCatalog();
+          if (catalogProducts.length > 0) {
+            const merged = localDB.mergeCatalogProducts(catalogProducts, {
+              syncFromElyf: !alreadyElyfSynced,
+            });
+            localStorage.setItem('cae_elyf_synced_v1', '1');
             setProducts([...merged]);
           }
         } catch {
@@ -102,7 +120,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   // New product form state
   const [newSku, setNewSku] = useState('');
   const [newName, setNewName] = useState('');
-  const [newCategory, setNewCategory] = useState('General EV Parts');
+  const [newCategory, setNewCategory] = useState(ELYF_CATEGORIES[0] || 'Lithium Battery Chargers');
   const [newBasePrice, setNewBasePrice] = useState('500');
   const [newGst, setNewGst] = useState('18');
   const [newInboundTransportPct, setNewInboundTransportPct] = useState('0');
@@ -197,7 +215,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
 
   useEffect(() => {
     setVisibleLimit(40);
-  }, [deferredSearch, modelFilter]);
+  }, [deferredSearch, categoryFilter, modelFilter]);
 
   const filteredProducts = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -208,11 +226,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         p.sku.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         (p.compatible_models || []).some(m => m.toLowerCase().includes(q));
+      const matchesCategory = categoryFilter === 'ALL' || p.category === categoryFilter;
       const matchesModel =
         modelFilter === 'ALL' || (p.compatible_models || ['Universal']).includes(modelFilter);
-      return matchesSearch && matchesModel;
+      return matchesSearch && matchesCategory && matchesModel;
     });
-  }, [products, deferredSearch, modelFilter]);
+  }, [products, deferredSearch, categoryFilter, modelFilter]);
+
+  const handleSyncLiveElyfStore = async () => {
+    setSyncingElyf(true);
+    try {
+      const { products: liveProducts, categories } = await fetchLiveElyfCatalog();
+      if (liveProducts.length > 0) {
+        const merged = localDB.mergeCatalogProducts(liveProducts, { syncFromElyf: true });
+        localStorage.setItem('cae_elyf_synced_v1', '1');
+        setProducts([...merged]);
+        setNotification({
+          type: 'success',
+          text: `Synced ${liveProducts.length} products across ${categories} categories (with purchase prices & photos) from store.elyfevspare.com.`,
+        });
+      }
+    } catch (err: any) {
+      setNotification({
+        type: 'warning',
+        text: `Could not reach store.elyfevspare.com directly (${err?.message || 'network error'}). Bundled ELYF catalog remains active.`,
+      });
+    } finally {
+      setSyncingElyf(false);
+    }
+  };
 
   const visibleProducts = useMemo(
     () => filteredProducts.slice(0, visibleLimit),
@@ -586,8 +628,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
           </form>
 
           <div className="p-4 border-b border-slate-200 flex flex-col lg:flex-row items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
-              <div className="relative w-full sm:w-72">
+            <div className="flex flex-col sm:flex-row flex-wrap items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full sm:w-64">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
                   type="text"
@@ -598,9 +640,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                 />
               </div>
               <select
+                value={categoryFilter}
+                onChange={e => setCategoryFilter(e.target.value)}
+                className="w-full sm:w-52 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="ALL">All Categories ({availableCategories.length})</option>
+                {availableCategories.map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+              <select
                 value={modelFilter}
                 onChange={e => setModelFilter(e.target.value)}
-                className="w-full sm:w-44 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full sm:w-40 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="ALL">All EV Models ({products.length})</option>
                 {evModels.map(m => (
@@ -611,6 +665,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              <button
+                onClick={handleSyncLiveElyfStore}
+                disabled={syncingElyf}
+                className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+                title="Refresh categories, purchase prices & photos from store.elyfevspare.com"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingElyf ? 'animate-spin' : ''}`} />
+                <span>{syncingElyf ? 'Syncing ELYF...' : 'Sync ELYF Store'}</span>
+              </button>
               <button
                 onClick={() => setShowModelsModal(true)}
                 className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-all"
@@ -664,6 +727,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                         alt={p.name}
                         loading="lazy"
                         decoding="async"
+                        referrerPolicy="no-referrer"
                         className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-sm bg-slate-100"
                       />
                     </td>
@@ -877,6 +941,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Category</label>
+                <select
+                  value={editingProduct.category}
+                  onChange={e => setEditingProduct({ ...editingProduct, category: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
+                >
+                  {availableCategories.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">Purchase Price (₹)</label>
@@ -1041,6 +1119,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <img
                     src={editingProduct.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
                     alt={editingProduct.name}
+                    referrerPolicy="no-referrer"
                     className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
                   />
                   <div className="flex-1 space-y-1.5">
@@ -1186,7 +1265,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
             <h3 className="text-lg font-bold text-slate-900 mb-1">Add New Spare Part</h3>
-            <p className="text-xs text-slate-500 mb-4">Add to 206-item master catalog.</p>
+            <p className="text-xs text-slate-500 mb-4">Add to {products.length}-item master catalog.</p>
 
             <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
@@ -1195,7 +1274,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <input
                     type="text"
                     required
-                    placeholder="CAE-207"
+                    placeholder="CAE-NEW"
                     value={newSku}
                     onChange={e => setNewSku(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 font-mono"
@@ -1208,12 +1287,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                     onChange={e => setNewCategory(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="Chargers">Chargers</option>
-                    <option value="Electrical & Electronics">Electrical & Electronics</option>
-                    <option value="Braking & Cables">Braking & Cables</option>
-                    <option value="Suspension, Chassis & Hardware">Suspension, Chassis & Hardware</option>
-                    <option value="Body Panels & Accessories">Body Panels & Accessories</option>
-                    <option value="General EV Parts">General EV Parts</option>
+                    {availableCategories.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

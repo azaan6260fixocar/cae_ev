@@ -81,6 +81,9 @@ export const PackagerDashboard: React.FC<PackagerDashboardProps> = ({ currentUse
                           <img
                             src={prod?.image_url || 'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'}
                             alt={prod?.name || 'Part'}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
                             className="w-12 h-12 rounded-lg object-cover border border-slate-200"
                           />
                           <div>

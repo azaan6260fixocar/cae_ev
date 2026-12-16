@@ -4,6 +4,7 @@ export const INITIAL_EV_MODELS: EvModel[] = [
   { code: 'SL', name: 'SL Model', is_active: true },
   { code: 'DL', name: 'DL Model', is_active: true },
   { code: 'Activa', name: 'Activa Model', is_active: true },
+  { code: 'ULA', name: 'ULA Model', is_active: true },
   { code: 'VSP', name: 'VSP / Mini VSP', is_active: true },
   { code: 'Loader', name: 'Loader EV', is_active: true },
   { code: 'E-Rickshaw', name: 'E-Rickshaw', is_active: true },
@@ -16,14 +17,15 @@ export function inferCompatibleModels(productName: string): string[] {
   const upper = (productName || '').toUpperCase();
   const models: string[] = [];
 
-  if (/\bSL\s*MODL?\b|\bSL\b/.test(upper)) models.push('SL');
-  if (/\bDL\s*MODL?\b|\bDL\b/.test(upper)) models.push('DL');
+  if (/\bSL\s*MODL?\b|\bSL\b|SL\s*&\s*DL/.test(upper)) models.push('SL');
+  if (/\bDL\s*MODL?\b|\bDL\b|SL\s*&\s*DL/.test(upper)) models.push('DL');
   if (/ACTI?VA/.test(upper)) models.push('Activa');
+  if (/\bULA\b|ULAA/.test(upper)) models.push('ULA');
   if (/\bVSP\b/.test(upper)) models.push('VSP');
   if (/LOADER/.test(upper)) models.push('Loader');
   if (/RICKSHAW/.test(upper)) models.push('E-Rickshaw');
   if (/HEXA|MAGNUS|EAGLE/.test(upper)) models.push('Hexa');
-  if (/\bOKI\b|ICUB/.test(upper)) models.push('Oki');
+  if (/\bOKI\b|ICUB|IQUB/.test(upper)) models.push('Oki');
 
   return models.length > 0 ? models : ['Universal'];
 }

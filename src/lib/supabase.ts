@@ -98,7 +98,18 @@ class LocalStorageDB {
   }
 
   getEvModels(): EvModel[] {
-    return this.getStorage<EvModel[]>('ev_models', INITIAL_EV_MODELS);
+    const models = this.getStorage<EvModel[]>('ev_models', INITIAL_EV_MODELS);
+    const hasUla = models.some(m => m.code.toLowerCase() === 'ula');
+    if (!hasUla) {
+      const updated = [...models];
+      const actIdx = updated.findIndex(m => m.code === 'Activa');
+      const ulaModel: EvModel = { code: 'ULA', name: 'ULA Model', is_active: true };
+      if (actIdx >= 0) updated.splice(actIdx + 1, 0, ulaModel);
+      else updated.push(ulaModel);
+      this.setStorage('ev_models', updated);
+      return updated;
+    }
+    return models;
   }
 
   saveEvModel(model: EvModel): EvModel[] {
@@ -193,13 +204,17 @@ class LocalStorageDB {
     this.setStorage('products', products);
   }
 
-  mergeCatalogProducts(incoming: Product[]): Product[] {
+  mergeCatalogProducts(
+    incoming: Product[],
+    options?: { syncFromElyf?: boolean }
+  ): Product[] {
     const existing = this.getProducts();
     const bySku = new Map<string, Product>();
     for (const p of existing) {
       bySku.set(p.sku.toLowerCase(), p);
     }
 
+    const syncFromElyf = Boolean(options?.syncFromElyf);
     const merged: Product[] = [];
     const seenSkus = new Set<string>();
 
@@ -208,23 +223,45 @@ class LocalStorageDB {
       seenSkus.add(key);
       const prev = bySku.get(key);
       if (prev) {
-        // Keep user's edited prices and uploaded image if already set
+        const prevIsStockPlaceholder =
+          !prev.image_url || prev.image_url.includes('images.unsplash.com');
+        const nextImage =
+          syncFromElyf && prevIsStockPlaceholder && inc.image_url
+            ? inc.image_url
+            : prev.image_url || inc.image_url;
+
+        const basePrice = syncFromElyf ? inc.base_price : prev.base_price;
+        const marginPercent =
+          typeof prev.margin_percent === 'number' ? prev.margin_percent : inc.margin_percent;
+        const inboundPct = prev.inbound_transport_pct || inc.inbound_transport_pct || 0;
+        const pricing = getProductPricing({
+          ...inc,
+          base_price: basePrice,
+          gst_percent: prev.gst_percent || inc.gst_percent,
+          inbound_transport_pct: inboundPct,
+          margin_percent: marginPercent,
+          default_margin_amount: prev.default_margin_amount,
+        });
+
         merged.push({
           ...inc,
           id: prev.id,
-          base_price: prev.base_price,
-          gst_percent: prev.gst_percent,
-          inbound_transport_pct: prev.inbound_transport_pct || 0,
-          margin_percent: prev.margin_percent,
-          default_margin_amount: prev.default_margin_amount,
-          selling_price: prev.selling_price,
-          min_order_qty: Math.max(1, Number(prev.min_order_qty) || 1),
+          base_price: basePrice,
+          gst_percent: prev.gst_percent || inc.gst_percent,
+          inbound_transport_pct: pricing.inboundTransportPercent,
+          margin_percent: pricing.marginPercent,
+          default_margin_amount: pricing.marginAmount,
+          selling_price: pricing.sellingPrice,
+          min_order_qty:
+            prev.min_order_qty && prev.min_order_qty > 1
+              ? prev.min_order_qty
+              : Math.max(1, Number(inc.min_order_qty) || 1),
           compatible_models:
-            prev.compatible_models && prev.compatible_models.length > 0
+            prev.compatible_models && prev.compatible_models.length > 0 && !prev.compatible_models.every(m => m === 'Universal')
               ? prev.compatible_models
               : inc.compatible_models,
-          image_url: prev.image_url || inc.image_url,
-          updated_at: prev.updated_at,
+          image_url: nextImage,
+          updated_at: syncFromElyf ? new Date().toISOString() : prev.updated_at,
         });
       } else {
         merged.push(inc);

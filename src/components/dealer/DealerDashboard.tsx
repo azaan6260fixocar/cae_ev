@@ -54,10 +54,16 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
 
   useEffect(() => {
     const syncData = async () => {
-      if (localDB.getProducts().length < 30) {
+      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v1'));
+      if (!alreadyElyfSynced || localDB.getProducts().length < 500) {
         try {
-          const csv = await fetchFullCsvCatalog();
-          if (csv.length > 0) setProducts([...localDB.mergeCatalogProducts(csv)]);
+          const catalogProducts = await fetchFullCsvCatalog();
+          if (catalogProducts.length > 0) {
+            setProducts([
+              ...localDB.mergeCatalogProducts(catalogProducts, { syncFromElyf: !alreadyElyfSynced }),
+            ]);
+            localStorage.setItem('cae_elyf_synced_v1', '1');
+          }
         } catch {
           // keep default
         }
@@ -386,11 +392,11 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
             </div>
 
             {/* Category Filter Strip */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Category:</span>
+            <div className="flex overflow-x-auto sm:flex-wrap items-center gap-1.5 pt-2 pb-1 border-t border-slate-100">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">Category:</span>
               <button
                 onClick={() => setSelectedCategory('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                   selectedCategory === 'ALL'
                     ? 'bg-slate-900 text-white shadow-sm'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -402,7 +408,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                     selectedCategory === cat
                       ? 'bg-slate-900 text-white shadow-sm'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -414,11 +420,11 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
             </div>
 
             {/* EV Model Filter Strip */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">EV Model:</span>
+            <div className="flex overflow-x-auto sm:flex-wrap items-center gap-1.5 pt-2 pb-1 border-t border-slate-100">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">EV Model:</span>
               <button
                 onClick={() => setSelectedModel('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                   selectedModel === 'ALL'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -430,7 +436,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                 <button
                   key={m.code}
                   onClick={() => setSelectedModel(m.code)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 ${
                     selectedModel === m.code
                       ? 'bg-indigo-600 text-white shadow-sm'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -514,6 +520,7 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                               alt={p.name}
                               loading="lazy"
                               decoding="async"
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             <span className="absolute top-2 left-2 font-mono text-[10px] font-bold px-2 py-0.5 bg-slate-900/80 backdrop-blur-md text-white rounded-md">
@@ -678,6 +685,9 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
                             'https://images.unsplash.com/photo-1558981403-c5f9899a28bc?auto=format&fit=crop&w=100&q=80'
                           }
                           alt={item.product.name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
                           className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
                         />
                         <div>
