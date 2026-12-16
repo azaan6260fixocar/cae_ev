@@ -206,7 +206,7 @@ class LocalStorageDB {
 
   mergeCatalogProducts(
     incoming: Product[],
-    options?: { syncFromElyf?: boolean }
+    options?: { syncFromElyf?: boolean; applyStandardPricing?: boolean }
   ): Product[] {
     const existing = this.getProducts();
     const bySku = new Map<string, Product>();
@@ -215,6 +215,7 @@ class LocalStorageDB {
     }
 
     const syncFromElyf = Boolean(options?.syncFromElyf);
+    const applyStandardPricing = Boolean(options?.applyStandardPricing);
     const merged: Product[] = [];
     const seenSkus = new Set<string>();
 
@@ -231,31 +232,42 @@ class LocalStorageDB {
             : prev.image_url || inc.image_url;
 
         const basePrice = syncFromElyf ? inc.base_price : prev.base_price;
-        const marginPercent =
-          typeof prev.margin_percent === 'number' ? prev.margin_percent : inc.margin_percent;
-        const inboundPct = prev.inbound_transport_pct || inc.inbound_transport_pct || 0;
+        const gstPercent = applyStandardPricing
+          ? inc.gst_percent
+          : prev.gst_percent || inc.gst_percent;
+        const inboundPct = applyStandardPricing
+          ? inc.inbound_transport_pct ?? 4
+          : prev.inbound_transport_pct ?? inc.inbound_transport_pct ?? 4;
+        const marginPercent = applyStandardPricing
+          ? inc.margin_percent ?? 15
+          : typeof prev.margin_percent === 'number'
+            ? prev.margin_percent
+            : inc.margin_percent ?? 15;
         const pricing = getProductPricing({
           ...inc,
           base_price: basePrice,
-          gst_percent: prev.gst_percent || inc.gst_percent,
+          gst_percent: gstPercent,
           inbound_transport_pct: inboundPct,
           margin_percent: marginPercent,
           default_margin_amount: prev.default_margin_amount,
         });
 
+        const minOrderQty = applyStandardPricing
+          ? Math.max(1, Number(inc.min_order_qty) || 1)
+          : prev.min_order_qty && prev.min_order_qty > 1
+            ? prev.min_order_qty
+            : Math.max(1, Number(inc.min_order_qty) || 1);
+
         merged.push({
           ...inc,
           id: prev.id,
           base_price: basePrice,
-          gst_percent: prev.gst_percent || inc.gst_percent,
+          gst_percent: gstPercent,
           inbound_transport_pct: pricing.inboundTransportPercent,
           margin_percent: pricing.marginPercent,
           default_margin_amount: pricing.marginAmount,
           selling_price: pricing.sellingPrice,
-          min_order_qty:
-            prev.min_order_qty && prev.min_order_qty > 1
-              ? prev.min_order_qty
-              : Math.max(1, Number(inc.min_order_qty) || 1),
+          min_order_qty: minOrderQty,
           compatible_models:
             prev.compatible_models && prev.compatible_models.length > 0 && !prev.compatible_models.every(m => m === 'Universal')
               ? prev.compatible_models

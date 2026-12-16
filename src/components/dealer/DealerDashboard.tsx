@@ -54,15 +54,18 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
 
   useEffect(() => {
     const syncData = async () => {
-      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v1'));
+      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v2'));
       if (!alreadyElyfSynced || localDB.getProducts().length < 500) {
         try {
           const catalogProducts = await fetchFullCsvCatalog();
           if (catalogProducts.length > 0) {
             setProducts([
-              ...localDB.mergeCatalogProducts(catalogProducts, { syncFromElyf: !alreadyElyfSynced }),
+              ...localDB.mergeCatalogProducts(catalogProducts, {
+                syncFromElyf: !alreadyElyfSynced,
+                applyStandardPricing: !alreadyElyfSynced,
+              }),
             ]);
-            localStorage.setItem('cae_elyf_synced_v1', '1');
+            localStorage.setItem('cae_elyf_synced_v2', '1');
           }
         } catch {
           // keep default

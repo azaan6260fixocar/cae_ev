@@ -118,7 +118,14 @@ function normalizeElyfImageUrl(raw?: string, category?: string): string {
 function inferGstForCategory(category: string, name: string): number {
   const cat = category.toLowerCase();
   const n = name.toLowerCase();
-  if (cat.includes('charger') || n.includes('charger') || cat.includes('cell') || cat.includes('bms')) {
+  if (cat === 'lithium battery chargers' || cat === 'lead acid ev chargers') {
+    if (/(resistor|mosfet|\bic\b|tester|lead acid battery)/i.test(n)) return 18;
+    return 5;
+  }
+  if (
+    /\b(lithium|lead\s*acid|ev|e-cycle)\b.*\bcharger\b/i.test(n) &&
+    !/(cable|wire|cover|socket|plug|board|machine|tester)/i.test(n)
+  ) {
     return 5;
   }
   return 18;
@@ -127,7 +134,8 @@ function inferGstForCategory(category: string, name: string): number {
 function hydrateBundledProduct(raw: any): Product {
   const purchasePrice = Number(raw.base_price) || 0;
   const gstPercent = Number(raw.gst_percent) || 18;
-  const inboundPct = Number(raw.inbound_transport_pct) || 0;
+  const inboundPct =
+    raw.inbound_transport_pct !== undefined ? Number(raw.inbound_transport_pct) : 4;
   const marginPct = typeof raw.margin_percent === 'number' ? raw.margin_percent : 15;
   const pricing = calculateProductPricing(purchasePrice, gstPercent, marginPct, inboundPct);
 
@@ -238,7 +246,7 @@ export async function fetchLiveElyfCatalog(): Promise<{ products: Product[]; cat
       const cleanName = String(item?.name || '').replace(/\s+/g, ' ').trim();
       const purchasePrice = Number(variant?.price) || 0;
       const gstPercent = inferGstForCategory(category, cleanName);
-      const pricing = calculateProductPricing(purchasePrice, gstPercent, 15, 0);
+      const pricing = calculateProductPricing(purchasePrice, gstPercent, 15, 4);
       const minQty = Math.max(1, Number(variant?.minimumQuantity) || 1);
       const imageUrl = normalizeElyfImageUrl(variant?.images?.[0], category);
 
@@ -252,7 +260,7 @@ export async function fetchLiveElyfCatalog(): Promise<{ products: Product[]; cat
         image_url: imageUrl,
         base_price: purchasePrice,
         gst_percent: gstPercent,
-        inbound_transport_pct: 0,
+        inbound_transport_pct: 4,
         margin_percent: 15,
         default_margin_amount: pricing.marginAmount,
         selling_price: pricing.sellingPrice,

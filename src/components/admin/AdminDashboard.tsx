@@ -81,15 +81,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     getSupabaseAdminStatus().then(setSupabaseStatus);
 
     const initCatalog = async () => {
-      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v1'));
+      const alreadyElyfSynced = Boolean(localStorage.getItem('cae_elyf_synced_v2'));
       if (!alreadyElyfSynced || localDB.getProducts().length < 500) {
         try {
           const catalogProducts = await fetchFullCsvCatalog();
           if (catalogProducts.length > 0) {
             const merged = localDB.mergeCatalogProducts(catalogProducts, {
               syncFromElyf: !alreadyElyfSynced,
+              applyStandardPricing: !alreadyElyfSynced,
             });
-            localStorage.setItem('cae_elyf_synced_v1', '1');
+            localStorage.setItem('cae_elyf_synced_v2', '1');
             setProducts([...merged]);
           }
         } catch {
@@ -117,13 +118,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
     initCatalog();
   }, []);
 
-  // New product form state
+  // New product form state (standard defaults: 5% GST chargers / 18% others, 4% transport, 15% margin)
   const [newSku, setNewSku] = useState('');
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState(ELYF_CATEGORIES[0] || 'Lithium Battery Chargers');
   const [newBasePrice, setNewBasePrice] = useState('500');
-  const [newGst, setNewGst] = useState('18');
-  const [newInboundTransportPct, setNewInboundTransportPct] = useState('0');
+  const [newGst, setNewGst] = useState('5');
+  const [newInboundTransportPct, setNewInboundTransportPct] = useState('4');
   const [newMarginPercent, setNewMarginPercent] = useState('15');
   const [newMinOrderQty, setNewMinOrderQty] = useState('1');
   const [newImageUrl, setNewImageUrl] = useState('');
@@ -239,7 +240,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       const { products: liveProducts, categories } = await fetchLiveElyfCatalog();
       if (liveProducts.length > 0) {
         const merged = localDB.mergeCatalogProducts(liveProducts, { syncFromElyf: true });
-        localStorage.setItem('cae_elyf_synced_v1', '1');
+        localStorage.setItem('cae_elyf_synced_v2', '1');
         setProducts([...merged]);
         setNotification({
           type: 'success',
@@ -352,7 +353,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       setShowAddProductModal(false);
       setNewSku('');
       setNewName('');
-      setNewInboundTransportPct('0');
+      setNewCategory(ELYF_CATEGORIES[0] || 'Lithium Battery Chargers');
+      setNewGst('5');
+      setNewInboundTransportPct('4');
       setNewMarginPercent('15');
       setNewMinOrderQty('1');
       setNewImageUrl('');
@@ -1284,7 +1287,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
                   <label className="block font-medium text-slate-700 mb-1">Category</label>
                   <select
                     value={newCategory}
-                    onChange={e => setNewCategory(e.target.value)}
+                    onChange={e => {
+                      const cat = e.target.value;
+                      setNewCategory(cat);
+                      setNewGst(cat.toLowerCase().includes('charger') ? '5' : '18');
+                    }}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500"
                   >
                     {availableCategories.map(cat => (
