@@ -7,6 +7,7 @@ import {
 } from '../../lib/csvCatalogLoader';
 import { compressImageBlobToDataUrl } from '../../lib/xlsxImageExtractor';
 import {
+  bulkUpdateInboundTransportInSupabase,
   getSupabaseAdminStatus,
   pullEvModelsFromSupabase,
   pullOrderSettingsFromSupabase,
@@ -21,7 +22,7 @@ import { calculateProductPricing, getProductPricing } from '../../lib/pricing';
 import type { ImageSyncSummary } from './XlsxImageImportModal';
 import { OrderApprovalBoard } from '../shared/OrderApprovalBoard';
 import { EvModel, Order, OrderSettings, Product, UserProfile } from '../../types';
-import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save, RefreshCw } from 'lucide-react';
+import { Plus, Search, Edit3, Trash2, Shield, UserPlus, History, CheckCircle, FileSpreadsheet, Upload, CloudUpload, AlertTriangle, Loader2, Tags, X, ClipboardList, IndianRupee, Save, RefreshCw, Truck } from 'lucide-react';
 
 const XlsxImageImportModal = lazy(() =>
   import('./XlsxImageImportModal').then(m => ({ default: m.XlsxImageImportModal }))
@@ -56,6 +57,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
   const [supabaseStatus, setSupabaseStatus] = useState<SupabaseAuthStatus | null>(null);
   const [syncingCloud, setSyncingCloud] = useState(false);
   const [syncingElyf, setSyncingElyf] = useState(false);
+  const [applyingInbound, setApplyingInbound] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
 
   const availableCategories = useMemo(() => {
@@ -68,6 +70,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
 
   const pendingLocalImagesCount = useMemo(
     () => products.filter(p => p.image_url?.startsWith('data:image/')).length,
+    [products]
+  );
+
+  const zeroInboundCount = useMemo(
+    () => products.filter(p => (Number(p.inbound_transport_pct) || 0) <= 0).length,
     [products]
   );
 
@@ -106,6 +113,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       if (remoteMerged) {
         setProducts([...remoteMerged]);
       }
+
+      // One-time standardization: ensure all 0% inbound transport products default to 4%
+      if (!localStorage.getItem('cae_inbound_4_v1')) {
+        const res = localDB.applyStandardInboundTransport(4, true);
+        localStorage.setItem('cae_inbound_4_v1', '1');
+        if (res.updated.length > 0) {
+          setProducts([...res.products]);
+          bulkUpdateInboundTransportInSupabase(res.updated).catch(() => {});
+        }
+      }
+
       if (remoteModels) {
         setEvModels([...remoteModels]);
       }
@@ -254,6 +272,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
       });
     } finally {
       setSyncingElyf(false);
+    }
+  };
+
+  const handleApplyStandardInbound4 = async () => {
+    setApplyingInbound(true);
+    try {
+      const res = localDB.applyStandardInboundTransport(4, true);
+      localStorage.setItem('cae_inbound_4_v1', '1');
+      if (res.updated.length > 0) {
+        setProducts([...res.products]);
+        const supa = await bulkUpdateInboundTransportInSupabase(res.updated);
+        setNotification({
+          type: 'success',
+          text:
+            supa.updated > 0
+              ? `Updated ${res.updated.length} products to 4% inbound transport and synced ${supa.updated} rows to Supabase.`
+              : `Updated ${res.updated.length} products to 4% standard inbound transport and recalculated selling prices.`,
+        });
+      }
+    } finally {
+      setApplyingInbound(false);
+      setTimeout(() => setNotification(null), 4000);
     }
   };
 
@@ -668,6 +708,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser }) =
               </select>
             </div>
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+              {zeroInboundCount > 0 && (
+                <button
+                  onClick={handleApplyStandardInbound4}
+                  disabled={applyingInbound}
+                  className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold rounded-xl shadow-sm transition-all"
+                  title="Set 4% standard inbound transport on all products currently at 0%"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>{applyingInbound ? 'Applying 4%...' : `Set 0% Inbound → 4% (${zeroInboundCount})`}</span>
+                </button>
+              )}
               <button
                 onClick={handleSyncLiveElyfStore}
                 disabled={syncingElyf}

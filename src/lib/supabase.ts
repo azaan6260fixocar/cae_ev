@@ -282,12 +282,61 @@ class LocalStorageDB {
 
     for (const prev of existing) {
       if (!seenSkus.has(prev.sku.toLowerCase())) {
-        merged.push(prev);
+        if (applyStandardPricing && (!prev.inbound_transport_pct || prev.inbound_transport_pct <= 0)) {
+          const pricing = getProductPricing({
+            ...prev,
+            inbound_transport_pct: 4,
+          });
+          merged.push({
+            ...prev,
+            inbound_transport_pct: pricing.inboundTransportPercent,
+            margin_percent: pricing.marginPercent,
+            default_margin_amount: pricing.marginAmount,
+            selling_price: pricing.sellingPrice,
+          });
+        } else {
+          merged.push(prev);
+        }
       }
     }
 
     this.setStorage('products', merged);
     return merged;
+  }
+
+  applyStandardInboundTransport(
+    targetPct: number = 4,
+    onlyZero: boolean = true
+  ): { products: Product[]; updated: Product[] } {
+    const existing = this.getProducts();
+    const updated: Product[] = [];
+    const now = new Date().toISOString();
+
+    const next = existing.map(p => {
+      const currentInbound = Number(p.inbound_transport_pct) || 0;
+      const shouldUpdate = onlyZero ? currentInbound <= 0 : currentInbound !== targetPct;
+      if (!shouldUpdate) return p;
+
+      const pricing = getProductPricing({
+        ...p,
+        inbound_transport_pct: targetPct,
+      });
+      const updatedProd: Product = {
+        ...p,
+        inbound_transport_pct: pricing.inboundTransportPercent,
+        margin_percent: pricing.marginPercent,
+        default_margin_amount: pricing.marginAmount,
+        selling_price: pricing.sellingPrice,
+        updated_at: now,
+      };
+      updated.push(updatedProd);
+      return updatedProd;
+    });
+
+    if (updated.length > 0) {
+      this.setStorage('products', next);
+    }
+    return { products: next, updated };
   }
 
   updateProductImages(updates: { productId: string; imageUrl: string }[]): Product[] {

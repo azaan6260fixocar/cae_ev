@@ -77,6 +77,13 @@ export const DealerDashboard: React.FC<DealerDashboardProps> = ({ currentUser })
         pullOrderSettingsFromSupabase(),
       ]);
       if (remoteProducts) setProducts([...remoteProducts]);
+      if (!localStorage.getItem('cae_inbound_4_v1')) {
+        const res = localDB.applyStandardInboundTransport(4, true);
+        localStorage.setItem('cae_inbound_4_v1', '1');
+        if (res.updated.length > 0) {
+          setProducts([...res.products]);
+        }
+      }
       if (remoteModels) setEvModels([...remoteModels]);
       if (remoteSettings) setOrderSettings(remoteSettings);
     };

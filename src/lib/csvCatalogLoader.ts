@@ -200,6 +200,8 @@ export async function fetchFullCsvCatalog(): Promise<Product[]> {
       image_url: CATEGORY_FALLBACK_IMAGES[cleanCategory] || CATEGORY_FALLBACK_IMAGES['General EV Parts'],
       base_price: parseFloat(base_price) || 0,
       gst_percent: parseFloat(gst_percent) || 18,
+      inbound_transport_pct: 4,
+      margin_percent: 15,
       default_margin_amount: parseFloat(default_margin_amount) || 0,
       is_active: (is_active || 'true').toLowerCase() !== 'false',
     });

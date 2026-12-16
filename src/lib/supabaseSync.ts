@@ -292,7 +292,10 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
       image_url: row.image_url || undefined,
       base_price: Number(row.base_price) || 0,
       gst_percent: Number(row.gst_percent) || 18,
-      inbound_transport_pct: Number(row.inbound_transport_pct) || 0,
+      inbound_transport_pct:
+        row.inbound_transport_pct !== null && row.inbound_transport_pct !== undefined
+          ? Number(row.inbound_transport_pct)
+          : 4,
       margin_percent:
         row.margin_percent !== null && row.margin_percent !== undefined
           ? Number(row.margin_percent)
@@ -324,13 +327,33 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
     const local = bySku.get(remote.sku.toLowerCase());
     const useLocalUnsynced =
       !remote.image_url && local?.image_url?.startsWith('data:image/');
+    const resolvedInbound =
+      (remote.inbound_transport_pct || 0) <= 0 && (local?.inbound_transport_pct || 0) > 0
+        ? local!.inbound_transport_pct!
+        : remote.inbound_transport_pct || 0;
+
+    if (resolvedInbound !== remote.inbound_transport_pct) {
+      const repriced = getProductPricing({
+        ...remote,
+        inbound_transport_pct: resolvedInbound,
+      });
+      return {
+        ...remote,
+        inbound_transport_pct: repriced.inboundTransportPercent,
+        margin_percent: repriced.marginPercent,
+        default_margin_amount: repriced.marginAmount,
+        selling_price: repriced.sellingPrice,
+        image_url: remote.image_url || (useLocalUnsynced ? local?.image_url : local?.image_url),
+      };
+    }
+
     return {
       ...remote,
       image_url: remote.image_url || (useLocalUnsynced ? local?.image_url : local?.image_url),
     };
   });
 
-  // Also preserve any local CSV items not yet inserted into Supabase
+  // Also preserve any local catalog items not yet inserted into Supabase
   const remoteSkus = new Set(mapped.map(p => p.sku.toLowerCase()));
   for (const local of existing) {
     if (!remoteSkus.has(local.sku.toLowerCase())) {
@@ -340,6 +363,46 @@ export async function pullProductsFromSupabase(): Promise<Product[] | null> {
 
   localDB.setProducts(merged);
   return merged;
+}
+
+export async function bulkUpdateInboundTransportInSupabase(
+  products: Product[]
+): Promise<{ updated: number; error?: string }> {
+  if (!supabase || products.length === 0) return { updated: 0 };
+  const status = await getSupabaseAdminStatus();
+  if (!status.isAdmin) return { updated: 0 };
+
+  const skus = products.map(p => p.sku);
+  const bySku = new Map(products.map(p => [p.sku.toLowerCase(), p]));
+  const { data: existingRows, error: fetchErr } = await supabase
+    .from('products')
+    .select('sku')
+    .in('sku', skus);
+
+  if (fetchErr || !existingRows || existingRows.length === 0) {
+    return { updated: 0, error: fetchErr?.message };
+  }
+
+  let updated = 0;
+  let firstError: string | undefined;
+  const targets = existingRows
+    .map((r: any) => bySku.get(String(r.sku).toLowerCase()))
+    .filter(Boolean) as Product[];
+
+  const CHUNK_SIZE = 25;
+  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+    const chunk = targets.slice(i, i + CHUNK_SIZE);
+    const results = await Promise.all(chunk.map(p => upsertProductToSupabase(p)));
+    for (const r of results) {
+      if (r.error) {
+        if (!firstError) firstError = r.error;
+      } else {
+        updated++;
+      }
+    }
+  }
+
+  return { updated, error: firstError };
 }
 
 export async function pullEvModelsFromSupabase(): Promise<EvModel[] | null> {
